@@ -24,6 +24,14 @@ priv const ST_STAIR_B: u32 = 501u32
 priv const ST_STAIR_C: u32 = 502u32
 priv const ST_SLAB_BOT: u32 = 503u32
 priv const ST_SLAB_TOP: u32 = 504u32
+priv const ST_HAY: u32 = 505u32
+priv const ST_THATCH_SRC: u32 = 506u32
+priv const ST_THATCH_FLOW: u32 = 507u32
+priv const ST_FIRE: u32 = 508u32
+priv const ST_SOUL_FIRE: u32 = 509u32
+priv const ST_WATER: u32 = 510u32
+priv const ST_CHANDELIER: u32 = 511u32
+priv const ST_SOUL_CHANDELIER: u32 = 512u32
 
 priv fn setup_sim() -> std.sync.Shared<std.sync.Mutex<marrow.SimState>> {
     let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
@@ -40,14 +48,27 @@ priv fn setup_sim() -> std.sync.Shared<std.sync.Mutex<marrow.SimState>> {
     let slab_t: [f32; 6] = [0.0f32, 0.5f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32]
     let empty: [f32; 0] = []
 
-    marrow.sim_register_block_state(sim, ST_STONE, "minecraft:stone", true, marrow.BLOCK_KNOWN, 1.5f32, full)
-    marrow.sim_register_block_state(sim, ST_LEAVES, "minecraft:oak_leaves", true, marrow.BLOCK_KNOWN, 0.2f32, full)
-    marrow.sim_register_block_state(sim, ST_PUMPKIN, "minecraft:pumpkin", true, marrow.BLOCK_KNOWN, 1.0f32, full)
+    let all_sturdy: u32 = marrow.BLOCK_KNOWN
+        | marrow.BLOCK_STURDY_DOWN | marrow.BLOCK_STURDY_UP
+        | marrow.BLOCK_STURDY_NORTH | marrow.BLOCK_STURDY_SOUTH
+        | marrow.BLOCK_STURDY_WEST | marrow.BLOCK_STURDY_EAST
+        | marrow.BLOCK_SUPPORT_CENTER_DOWN | marrow.BLOCK_SUPPORT_CENTER_UP
+    marrow.sim_register_block_state(sim, ST_STONE, "minecraft:stone", true, all_sturdy, 1.5f32, full)
+    marrow.sim_register_block_state(sim, ST_LEAVES, "minecraft:oak_leaves", true, all_sturdy | marrow.BLOCK_CONNECT_EXCEPTION, 0.2f32, full)
+    marrow.sim_register_block_state(sim, ST_PUMPKIN, "minecraft:pumpkin", true, all_sturdy | marrow.BLOCK_CONNECT_EXCEPTION, 1.0f32, full)
     marrow.sim_register_block_state(sim, ST_GATE_N, "minecraft:oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]", true, marrow.BLOCK_KNOWN, 2.0f32, empty)
     marrow.sim_register_block_state(sim, ST_GATE_E, "minecraft:oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]", false, marrow.BLOCK_KNOWN, 2.0f32, empty)
     marrow.sim_register_block_state(sim, ST_LANTERN_HANG, "minecraft:lantern[hanging=true,waterlogged=false]", false, marrow.BLOCK_KNOWN, 3.5f32, empty)
     marrow.sim_register_block_state(sim, ST_SOUL_LANTERN_HANG, "minecraft:soul_lantern[hanging=true,waterlogged=false]", false, marrow.BLOCK_KNOWN, 3.5f32, empty)
-    marrow.sim_register_block_state(sim, ST_FENCE_POST, "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]", true, marrow.BLOCK_KNOWN, 2.0f32, post)
+    marrow.sim_register_block_state(sim, ST_FENCE_POST, "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]", true, marrow.BLOCK_KNOWN | marrow.BLOCK_SUPPORT_CENTER_UP | marrow.BLOCK_SUPPORT_CENTER_DOWN, 2.0f32, post)
+    marrow.sim_register_block_state(sim, ST_HAY, "minecraft:hay_block[axis=y]", true, all_sturdy, 0.5f32, full)
+    marrow.sim_register_block_state(sim, ST_THATCH_SRC, "decorative_blocks:thatch[level=0]", true, marrow.BLOCK_KNOWN | marrow.BLOCK_FLUID_ANY | marrow.BLOCK_FLUID_SOURCE, 100.0f32, empty)
+    marrow.sim_register_block_state(sim, ST_THATCH_FLOW, "decorative_blocks:thatch[level=4]", false, marrow.BLOCK_KNOWN | marrow.BLOCK_FLUID_ANY, 100.0f32, empty)
+    marrow.sim_register_block_state(sim, ST_FIRE, "minecraft:fire[age=0,east=false,north=false,south=false,up=false,west=false]", true, marrow.BLOCK_KNOWN, 0.0f32, empty)
+    marrow.sim_register_block_state(sim, ST_SOUL_FIRE, "minecraft:soul_fire", true, marrow.BLOCK_KNOWN, 0.0f32, empty)
+    marrow.sim_register_block_state(sim, ST_WATER, "minecraft:water[level=0]", true, marrow.BLOCK_KNOWN | marrow.BLOCK_FLUID_ANY | marrow.BLOCK_FLUID_WATER | marrow.BLOCK_FLUID_SOURCE, 100.0f32, empty)
+    marrow.sim_register_block_state(sim, ST_CHANDELIER, "decorative_blocks:chandelier", true, marrow.BLOCK_KNOWN, 0.3f32, empty)
+    marrow.sim_register_block_state(sim, ST_SOUL_CHANDELIER, "decorative_blocks:soul_chandelier", true, marrow.BLOCK_KNOWN, 0.3f32, empty)
     marrow.sim_register_block_state(sim, ST_BONFIRE, "decorative_blocks:bonfire", true, marrow.BLOCK_KNOWN, 0.0f32, empty)
     marrow.sim_register_block_state(sim, ST_SOUL_BONFIRE, "decorative_blocks:soul_bonfire", true, marrow.BLOCK_KNOWN, 0.0f32, empty)
     marrow.sim_register_block_state(sim, ST_SLAB_BOT, "minecraft:stone_slab[type=bottom,waterlogged=false]", true, marrow.BLOCK_KNOWN, 2.0f32, slab_b)
@@ -144,6 +165,8 @@ priv fn setup_sim() -> std.sync.Shared<std.sync.Mutex<marrow.SimState>> {
     marrow.sim_add_tag(sim, mc_hash("fence_gates"), resource.key_from_bits(mc_hash("oak_fence_gate")))
     marrow.sim_add_tag(sim, mc_hash("leaves"), resource.key_from_bits(mc_hash("oak_leaves")))
     marrow.sim_add_tag(sim, mc_hash("lanterns"), resource.key_from_bits(mc_hash("lantern")))
+    marrow.sim_add_tag(sim, mc_hash("hoes"), resource.key_from_bits(mc_hash("iron_hoe")))
+    marrow.sim_add_tag(sim, db_hash("bonfire_activators"), resource.key_from_bits(mc_hash("blaze_powder")))
     sim
 }
 
@@ -226,7 +249,8 @@ test "mcnt_content_pack_counts_props_bases_shapes_and_tab" {
     assert sbon.light_level == 14u8
     assert content.find_item(v, db_hash("bonfire")).is_none()
     assert content.find_item(v, db_hash("soul_bonfire")).is_none()
-    assert content.find_block(v, db_hash("thatch")).is_none() // waits on DB-GAP-01
+    // 55th block `thatch` is registered via `TBL_FLUID` + `MFLX` (`MarrowLiquidBlock`), not `TBL_BLOCK`.
+    assert content.find_block(v, db_hash("thatch")).is_none()
     assert content.find_block(v, db_hash("bamboo_beam")).is_none() // not in upstream 5.0.2
 
     // Block bases for bar_panel, lattice, and beams.
@@ -525,11 +549,32 @@ test "sim_brazier_place_extinguish_relight_waterlog_and_bar_panel" {
         on_world_load()
         let _: ai.EntityId = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 2.5f64, y: 64.0f64, z: 2.5f64 })
 
-        // Place dry brazier -> immediately lit=true.
+        // Non-player /setblock of unlit brazier (player_id == 0) preserves lit=false.
         marrow.WorldWrite.set_block(0i32, 2i32, 64i32, 4i32, ST_BRAZ_BASE)
         marrow.sim_set_event_context(sim, marrow.EventContext {
-            player_id: 1u32, dim: 0i32, x: 2i32, y: 64i32, z: 4i32,
+            player_id: 0u32, dim: 0i32, x: 2i32, y: 64i32, z: 4i32,
             face: content.FACE_UP, block_state_id: ST_BRAZ_BASE, block_hash: db_hash("brazier"),
+            ..marrow.event_context_empty()
+        })
+        on_block_place()
+        assert marrow.WorldRead.get_block(0i32, 2i32, 64i32, 4i32) == ST_BRAZ_BASE
+
+        // Non-player /setblock of seat[facing=south,post=true] preserves facing and post.
+        let post_seat: u32 = marrow.WorldRead.block_state_id("decorative_blocks:oak_seat[attached=true,facing=south,occupied=false,post=true,waterlogged=false]") ?? 0u32
+        marrow.WorldWrite.set_block(0i32, 2i32, 64i32, 5i32, post_seat)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 2i32, y: 64i32, z: 5i32,
+            face: content.FACE_SOUTH, block_state_id: post_seat, block_hash: db_hash("oak_seat"), item_hash: 0u64,
+            ..marrow.event_context_empty()
+        })
+        on_block_place()
+        assert marrow.WorldRead.get_block(0i32, 2i32, 64i32, 5i32) == post_seat
+
+        // Player-placed dry brazier starts lit=true via MBLX_DEFAULT_LIT and registers emitter.
+        marrow.WorldWrite.set_block(0i32, 2i32, 64i32, 4i32, ST_BRAZ_BASE + 1u32)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 2i32, y: 64i32, z: 4i32,
+            face: content.FACE_UP, block_state_id: ST_BRAZ_BASE + 1u32, block_hash: db_hash("brazier"),
             ..marrow.event_context_empty()
         })
         on_block_place()
@@ -621,7 +666,7 @@ test "sim_palisade_connections_and_bonfire_support" {
         marrow.sim_set_event_context(sim, marrow.EventContext {
             player_id: 1u32, dim: 0i32, x: 5i32, y: 64i32, z: 5i32,
             face: content.FACE_UP, block_state_id: ST_PAL_BASE,
-            block_hash: db_hash("oak_palisade"),
+            block_hash: db_hash("oak_palisade"), item_hash: db_hash("oak_palisade"),
             ..marrow.event_context_empty()
         })
         on_block_place()
@@ -633,7 +678,7 @@ test "sim_palisade_connections_and_bonfire_support" {
         marrow.sim_set_event_context(sim, marrow.EventContext {
             player_id: 1u32, dim: 0i32, x: 5i32, y: 64i32, z: 6i32,
             face: content.FACE_UP, block_state_id: ST_PAL_BASE,
-            block_hash: db_hash("oak_palisade"),
+            block_hash: db_hash("oak_palisade"), item_hash: db_hash("oak_palisade"),
             ..marrow.event_context_empty()
         })
         on_block_place()
@@ -648,9 +693,8 @@ test "sim_palisade_connections_and_bonfire_support" {
         on_server_tick()
         assert marrow.WorldRead.get_block(0i32, 8i32, 64i32, 8i32) == 0u32
 
-        // Breaking bonfire suppresses vanilla drops and plays extinguish sound.
+        // Breaking bonfire suppresses vanilla drops and fires levelEvent(1009).
         marrow.sim_set_vanilla_drops_suppressed(sim, false)
-        let before_snd: u64 = sim_sound_count(sim)
         marrow.sim_set_event_context(sim, marrow.EventContext {
             player_id: 1u32, dim: 0i32, x: 8i32, y: 64i32, z: 8i32,
             block_hash: db_hash("soul_bonfire"),
@@ -658,7 +702,10 @@ test "sim_palisade_connections_and_bonfire_support" {
         })
         on_block_break()
         assert marrow.sim_vanilla_drops_suppressed(sim)
-        assert sim_sound_count(sim) == before_snd + 1u64
+        let le_cnt: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 {
+            st.fluid_block.level_events.len()
+        })
+        assert le_cnt == 1u64
 
         on_shutdown()
     }
@@ -679,7 +726,7 @@ test "sim_seat_sit_dismount_break_leave_and_lantern_attach" {
         marrow.sim_set_event_context(sim, marrow.EventContext {
             player_id: 7u32, dim: 0i32, x: 1i32, y: 64i32, z: 1i32,
             face: content.FACE_NORTH, block_state_id: ST_SEAT_BASE,
-            block_hash: db_hash("oak_seat"),
+            block_hash: db_hash("oak_seat"), item_hash: db_hash("oak_seat"),
             ..marrow.event_context_empty()
         })
         on_block_place()
@@ -815,6 +862,8 @@ test "sim_blockstate_copy_switchable_and_save_reload" {
         on_item_action()
         assert marrow.sim_event_cancelled(sim)
         assert marrow.WorldRead.get_block(0i32, 1i32, 64i32, 2i32) == ST_STAIR_C
+        let last_flags: Option<u32> = std.sync.Shared.with_mutex<marrow.SimState, Option<u32>>(sim, |mut st: marrow.SimState| -> Option<u32> { st.fluid_block.last_set_block_flags })
+        assert last_flags == .Some(marrow.SET_BLOCK_UPDATE_CLIENTS | marrow.SET_BLOCK_KNOWN_SHAPE)
 
         // SwitchableBlockItem: sneak-right-click in air flips support to `up=false`, then back to `0`.
         assert marrow.WorldWrite.set_player_slot(3u32, 0u16, make_slot_stack(db_hash("oak_support"), 6i64, 0u32))
@@ -837,7 +886,7 @@ test "sim_blockstate_copy_switchable_and_save_reload" {
         marrow.sim_set_event_context(sim, marrow.EventContext {
             player_id: 3u32, dim: 0i32, x: 4i32, y: 64i32, z: 2i32,
             face: content.FACE_UP, block_state_id: def_sup, meta_id: sup_mid,
-            block_hash: db_hash("oak_support"),
+            block_hash: db_hash("oak_support"), item_hash: db_hash("oak_support"),
             ..marrow.event_context_empty()
         })
         on_block_place()
@@ -864,6 +913,422 @@ test "sim_blockstate_copy_switchable_and_save_reload" {
         assert marrow.Save.save_blob(SAVE_KEY_META, junk)
         on_world_load()
         assert sim_active_seat_count() == 0u64
+
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+// ---------------------------------------------------------------------------
+// 6. Full-parity MCNT extensions (MBLX, MFLX, MITX, MGRL, BlockSound, PlainEntity)
+// ---------------------------------------------------------------------------
+
+test "mcnt_extensions_mblx_mflx_mitx_mgrl_sounds_and_plain_entity" {
+    let raw: Vec<u8> = build_content_defs()
+    let v: [u8] = raw.view_of()
+    let .Ok(view) = content.ContentPackView.open(v) else { assert false; return }
+
+    // BlockSound presets.
+    assert content.find_block_sound(v, db_hash("oak_beam")) == .Some(.Wood)
+    assert content.find_block_sound(v, db_hash("cherry_seat")) == .Some(.CherryWood)
+    assert content.find_block_sound(v, db_hash("bamboo_palisade")) == .Some(.BambooWood)
+    assert content.find_block_sound(v, db_hash("crimson_support")) == .Some(.NetherWood)
+    assert content.find_block_sound(v, db_hash("brazier")) == .Some(.Metal)
+    assert content.find_block_sound(v, db_hash("bar_panel")) == .Some(.Metal)
+    assert content.find_block_sound(v, db_hash("chain")) == .Some(.Metal)
+    assert content.find_block_sound(v, db_hash("bonfire")) == .Some(.Wool)
+    assert content.find_block_sound(v, db_hash("chandelier")) == .Some(.Wood)
+    assert content.find_block_sound(v, db_hash("stone_pillar")) == .Some(.Stone)
+    assert content.find_block_sound(v, db_hash("rocky_dirt")) == .Some(.Gravel)
+
+    // MBLX flags and flammability.
+    let .Some(bex) = content.find_block_extras_by_hash(v, db_hash("brazier")) else { assert false; return }
+    assert (bex.flags & content.MBLX_DEFAULT_LIT) != 0u32
+    assert (bex.flags & content.MBLX_WATER_EXTINGUISHES) != 0u32
+    assert (bex.flags & content.MBLX_PROJECTILE_RELIGHT) != 0u32
+    assert (bex.flags & content.MBLX_BURNING_PATH) != 0u32
+    assert (bex.flags & content.MBLX_ENTITY_INSIDE_EVENT) != 0u32
+    assert (bex.flags & content.MBLX_NOT_PATHFINDABLE) != 0u32
+
+    let .Some(bonex) = content.find_block_extras_by_hash(v, db_hash("bonfire")) else { assert false; return }
+    assert bonex.push_reaction == content.PUSH_POPPED
+    assert bonex.support_rule == content.SUPPORT_STURDY_BELOW
+    assert (bonex.flags & content.MBLX_WATER_EXTINGUISHES) != 0u32
+
+    let .Some(bpex) = content.find_block_extras_by_hash(v, db_hash("bar_panel")) else { assert false; return }
+    assert (bpex.flags & content.MBLX_BLOCK_SET_IRON) != 0u32
+
+    let .Some(oak_ex) = content.find_block_extras_by_hash(v, db_hash("oak_palisade")) else { assert false; return }
+    assert oak_ex.fire_ignite == 5u16 && oak_ex.fire_burn == 20u16
+    assert (oak_ex.flags & content.MBLX_IGNITED_BY_LAVA) != 0u32
+    assert (oak_ex.flags & content.MBLX_NEIGHBOR_EVENT) != 0u32
+
+    let .Some(crim_ex) = content.find_block_extras_by_hash(v, db_hash("crimson_palisade")) else { assert false; return }
+    assert crim_ex.fire_ignite == 0u16 && crim_ex.fire_burn == 0u16
+    assert (crim_ex.flags & content.MBLX_IGNITED_BY_LAVA) == 0u32
+
+    let .Some(lat_ex) = content.find_block_extras_by_hash(v, db_hash("lattice")) else { assert false; return }
+    assert lat_ex.fire_ignite == 5u16 && lat_ex.fire_burn == 20u16
+
+    // MITX COOKING_FUEL burn times.
+    let .Some(ch_i) = content.find_index(v, content.TBL_ITEM, db_hash("chandelier")) else { assert false; return }
+    let .Some(ch_ex) = content.ContentPackView.item_extras(view, v, ch_i) else { assert false; return }
+    assert ch_ex.fuel_burn_ticks == 1600u32
+    let .Some(la_i) = content.find_index(v, content.TBL_ITEM, db_hash("lattice")) else { assert false; return }
+    let .Some(la_ex) = content.ContentPackView.item_extras(view, v, la_i) else { assert false; return }
+    assert la_ex.fuel_burn_ticks == 100u32
+    let .Some(ob_i) = content.find_index(v, content.TBL_ITEM, db_hash("oak_beam")) else { assert false; return }
+    let .Some(ob_ex) = content.ContentPackView.item_extras(view, v, ob_i) else { assert false; return }
+    assert ob_ex.fuel_burn_ticks == 300u32
+    let .Some(cb_i) = content.find_index(v, content.TBL_ITEM, db_hash("crimson_beam")) else { assert false; return }
+    assert content.ContentPackView.item_extras(view, v, cb_i).is_none()
+
+    // MFLX thatch fluid extras.
+    assert content.ContentPackView.fluid_extras_count(view) == 1u32
+    let .Some(fex) = content.ContentPackView.fluid_extras_at(view, v, 0u32) else { assert false; return }
+    assert fex.fluid_hash == db_hash(THATCH_PATH)
+    assert fex.slope_find_dist == 2u8 && fex.drop_off == 4u8 && fex.tick_delay == 8u16
+    assert fex.fire_ignite == 60u16 && fex.fire_burn == 80u16
+    assert fex.fog_rgba == THATCH_COLOR_RGBA && fex.fog_start == 0.25f32 && fex.fog_end == 1.0f32
+    assert (fex.flags & content.MFLX_DRAPE_DOWN_ONLY) != 0u32
+    assert (fex.flags & content.MFLX_NO_BUCKET_PICKUP) != 0u32
+    assert (fex.flags & content.MFLX_NO_TINT) != 0u32
+    assert (fex.flags & content.MFLX_NO_PUSH) != 0u32
+    assert (fex.flags & content.MFLX_ENTITY_INSIDE_EVENT) != 0u32
+
+    // MGRL custom game rule `decorative_blocks:disable_thatch`.
+    assert content.ContentPackView.game_rule_count(view) == 1u32
+    let .Some(gr) = content.ContentPackView.game_rule_at(view, v, 0u32) else { assert false; return }
+    assert gr.id_hash == db_hash(GAME_RULE_DISABLE_THATCH_PATH)
+    assert gr.kind == content.GAME_RULE_KIND_BOOL && gr.category == content.GAME_RULE_CAT_MISC && gr.default_val == 0i32
+
+    // Non-living plain seat entity flags.
+    let .Some(ed) = content.find_entity(v, db_hash(DUMMY_ENTITY_PATH)) else { assert false; return }
+    assert (ed.flags & content.ENT_NON_LIVING) != 0u32
+    assert (ed.flags & content.ENT_NO_PHYSICS) != 0u32
+    assert (ed.flags & content.ENT_INVULNERABLE) != 0u32
+}
+
+test "codec_dbem_emitters_roundtrip_corruption_and_look_dir" {
+    let list: [EmitterPos; 2] = [
+        EmitterPos { dim: 0i32, x: -5i32, y: 64i32, z: 12i32, kind: EMIT_BONFIRE },
+        EmitterPos { dim: -1i32, x: 100i32, y: 32i32, z: -200i32, kind: EMIT_SOUL_BRAZIER },
+    ]
+    let blob: Vec<u8> = encode_emitters_save(list)
+    let .Some(dec) = decode_emitters_save(blob.view_of()) else { assert false; return }
+    assert dec.len() == 2u64
+    assert dec[0u64].x == -5i32 && dec[0u64].y == 64i32 && dec[0u64].z == 12i32
+    assert dec[1u64].dim == -1i32 && dec[1u64].z == -200i32
+
+    let i: u64 = 0u64
+    while i < blob.len() {
+        assert decode_emitters_save(blob.view_of()[0u64..i]).is_none()
+        let bad: Vec<u8> = blob.slice(0u64, blob.len())
+        bad[i] = bad[i] ^ 0x80u8
+        assert decode_emitters_save(bad.view_of()).is_none()
+        i += 1u64
+    }
+
+    assert look_dir_from_yaw_pitch(0.0f32 / 0.0f32, 0.0f32).is_none()
+    let .Some(south) = look_dir_from_yaw_pitch(0.0f32, 0.0f32) else { assert false; return }
+    assert south.z > 0.999f64 && south.y == 0.0f64
+    let .Some(down) = look_dir_from_yaw_pitch(0.0f32, 90.0f32) else { assert false; return }
+    assert down.y < -0.999f64
+    assert block_description_key("decorative_blocks:oak_beam") == "block.decorative_blocks.oak_beam"
+    assert block_flammability(.Thatch) == (60u16, 80u16)
+}
+
+test "sim_thatch_shear_gamerule_and_hoe_pickup" {
+    let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = setup_sim()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        on_world_load()
+        let _: ai.EntityId = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 2.5f64, y: 64.0f64, z: 0.5f64 })
+        marrow.sim_set_player_eye_height(sim, 1u32, .Some(1.62f32))
+        marrow.WorldWrite.set_block(0i32, 2i32, 65i32, 2i32, ST_HAY)
+
+        // Disabled by gamerule -> shears do nothing.
+        marrow.sim_set_game_rule_bool(sim, 0i32, db_hash(GAME_RULE_DISABLE_THATCH_PATH), .Some(true))
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 2i32, y: 65i32, z: 2i32,
+            face: content.FACE_NORTH, block_state_id: ST_HAY,
+            block_hash: mc_hash("hay_block"), item_hash: mc_hash("shears"),
+            ..marrow.event_context_empty()
+        })
+        on_block_interact()
+        assert !marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 2i32, 65i32, 2i32) == ST_HAY
+
+        // Enabled -> shears convert hay_block to thatch[level=0] and play crop.break.
+        marrow.sim_set_game_rule_bool(sim, 0i32, db_hash(GAME_RULE_DISABLE_THATCH_PATH), .Some(false))
+        on_block_interact()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 2i32, 65i32, 2i32) == ST_THATCH_SRC
+
+        // Flowing thatch in front (z=1) is ignored by RAYCAST_FLUID_SOURCE_ONLY; source at z=2 is cleared!
+        marrow.WorldWrite.set_block(0i32, 2i32, 65i32, 1i32, ST_THATCH_FLOW)
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, face: FACE_IN_AIR,
+            item_hash: mc_hash("iron_hoe"),
+            ..marrow.event_context_empty()
+        })
+        on_item_action()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 2i32, 65i32, 2i32) == 0u32
+        assert marrow.WorldRead.get_block(0i32, 2i32, 65i32, 1i32) == ST_THATCH_FLOW
+
+        // Protected block is refused.
+        marrow.WorldWrite.set_block(0i32, 2i32, 65i32, 2i32, ST_HAY)
+        marrow.sim_deny_interact(sim, 0i32, 2i32, 65i32, 2i32)
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 2i32, y: 65i32, z: 2i32,
+            face: content.FACE_NORTH, block_state_id: ST_HAY,
+            block_hash: mc_hash("hay_block"), item_hash: mc_hash("shears"),
+            ..marrow.event_context_empty()
+        })
+        on_block_interact()
+        assert !marrow.sim_event_cancelled(sim)
+
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_bonfire_activation_attack_and_water_extinguish" {
+    let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = setup_sim()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        on_world_load()
+        marrow.WorldWrite.set_block(0i32, 3i32, 63i32, 3i32, ST_STONE)
+        marrow.WorldWrite.set_block(0i32, 3i32, 64i32, 3i32, ST_FIRE)
+        marrow.WorldWrite.set_block(0i32, 4i32, 63i32, 3i32, ST_STONE)
+        marrow.WorldWrite.set_block(0i32, 4i32, 64i32, 3i32, ST_SOUL_FIRE)
+
+        let item_eid: ai.EntityId = marrow.WorldWrite.spawn_entity(0u32, 0i32, marrow.Vec3d { x: 3.5f64, y: 64.1f64, z: 3.5f64 }, 0.125f32, 0.25f32, 5.0f32)
+
+        // Non-activator item (stick) does NOT ignite bonfire.
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_combat_info(sim, marrow.CombatEventInfo {
+            attacker_id: 0u64, target_id: item_eid.bits, weapon_hash: mc_hash("in_fire"),
+            damage_in: 1.0f32, flags: marrow.COMBAT_FLAG_ITEM_ENTITY | marrow.COMBAT_FLAG_IS_FIRE,
+        })
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            dim: 0i32, x: 3i32, y: 64i32, z: 3i32,
+            flags: marrow.COMBAT_FLAG_ITEM_ENTITY, block_hash: mc_hash("in_fire"),
+            item_hash: mc_hash("stick"), ..marrow.event_context_empty()
+        })
+        on_combat_damage()
+        assert !marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 3i32, 64i32, 3i32) == ST_FIRE
+
+        // Blaze powder in fire -> bonfire + discards item entity!
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            dim: 0i32, x: 3i32, y: 64i32, z: 3i32,
+            flags: marrow.COMBAT_FLAG_ITEM_ENTITY, block_hash: mc_hash("in_fire"),
+            item_hash: mc_hash("blaze_powder"), ..marrow.event_context_empty()
+        })
+        on_combat_damage()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 3i32, 64i32, 3i32) == ST_BONFIRE
+        assert !sim_entity_alive(sim, item_eid)
+
+        // Blaze powder in soul_fire -> soul_bonfire!
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            dim: 0i32, x: 4i32, y: 64i32, z: 3i32,
+            flags: marrow.COMBAT_FLAG_ITEM_ENTITY, block_hash: mc_hash("in_fire"),
+            item_hash: mc_hash("blaze_powder"), ..marrow.event_context_empty()
+        })
+        on_combat_damage()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 4i32, 64i32, 3i32) == ST_SOUL_BONFIRE
+
+        // Left-click (on_block_attack) extinguishes bonfire with levelEvent(1009).
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 1u32, dim: 0i32, x: 3i32, y: 64i32, z: 3i32,
+            block_hash: db_hash("bonfire"), ..marrow.event_context_empty()
+        })
+        on_block_attack()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 3i32, 64i32, 3i32) == 0u32
+        let got_1009: bool = std.sync.Shared.with_mutex<marrow.SimState, bool>(sim, |mut st: marrow.SimState| -> bool {
+            st.fluid_block.level_events.len() == 1u64 && st.fluid_block.level_events[0u64].event_id == 1009u32
+        })
+        assert got_1009
+
+        // Flowing water replacing soul_bonfire emits extinguish sound + 6 smoke/cloud particles.
+        let snd0: u64 = sim_sound_count(sim)
+        marrow.WorldWrite.set_block(0i32, 4i32, 64i32, 3i32, ST_WATER)
+        push_sim_change(sim, 0i32, 4i32, 64i32, 3i32, ST_WATER)
+        on_server_tick()
+        assert sim_sound_count(sim) > snd0
+
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "sim_support_event_hit_block_event_item_guards_and_tooltips" {
+    let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = setup_sim()
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        on_world_load()
+        let _: ai.EntityId = marrow.sim_add_player(sim, 5u32, 0i32, marrow.Vec3d { x: 1.5f64, y: 64.0f64, z: 1.5f64 })
+
+        // SupportBlock axe interaction via Core.event_hit (upper -> horizontal small; sneak lower -> vertical hidden).
+        let def_sup: u32 = marrow.WorldRead.block_state_id("decorative_blocks:oak_support[facing=north,horizontal=big,up=true,vertical=small,waterlogged=false]") ?? 0u32
+        let hs_sup: u32 = marrow.WorldRead.block_state_id("decorative_blocks:oak_support[facing=north,horizontal=small,up=true,vertical=small,waterlogged=false]") ?? 0u32
+        let vh_sup: u32 = marrow.WorldRead.block_state_id("decorative_blocks:oak_support[facing=north,horizontal=small,up=true,vertical=hidden,waterlogged=false]") ?? 0u32
+        marrow.WorldWrite.set_block(0i32, 1i32, 64i32, 3i32, def_sup)
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 5u32, dim: 0i32, x: 1i32, y: 64i32, z: 3i32,
+            face: content.FACE_NORTH, block_state_id: def_sup,
+            block_hash: db_hash("oak_support"), item_hash: mc_hash("iron_axe"),
+            ..marrow.event_context_empty()
+        })
+        marrow.sim_set_event_hit(sim, .Some(marrow.event_hit_new(0.5f32, 0.9f32, 0.5f32, false)))
+        on_block_interact()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 1i32, 64i32, 3i32) == hs_sup
+
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            player_id: 5u32, dim: 0i32, x: 1i32, y: 64i32, z: 3i32,
+            face: content.FACE_NORTH, flags: EV_FLAG_SNEAKING, block_state_id: hs_sup,
+            block_hash: db_hash("oak_support"), item_hash: mc_hash("iron_axe"),
+            ..marrow.event_context_empty()
+        })
+        marrow.sim_set_event_hit(sim, .Some(marrow.event_hit_new(0.5f32, 0.3f32, 0.5f32, false)))
+        on_block_interact()
+        assert marrow.sim_event_cancelled(sim)
+        assert marrow.WorldRead.get_block(0i32, 1i32, 64i32, 3i32) == vh_sup
+
+        // Non-plain HOOK_ITEM_ACTION sub-events MUST be ignored!
+        assert marrow.WorldWrite.set_player_slot(5u32, 0u16, make_slot_stack(db_hash("oak_seat"), 4i64, 0u32))
+        let bad_flags: [u32; 7] = [
+            marrow.EV_FLAG_ITEM_STACK_ON_ME,
+            marrow.EV_FLAG_ITEM_STACK_ON_OTHER,
+            marrow.EV_FLAG_USE_FIRST,
+            marrow.EV_FLAG_ITEM_CRAFTED,
+            marrow.EV_FLAG_ITEM_FINISH_USE,
+            marrow.EV_FLAG_ITEM_USE_TICK,
+            marrow.EV_FLAG_ITEM_RELEASE_USE,
+        ]
+        let fi: u64 = 0u64
+        while fi < 7u64 {
+            marrow.sim_set_event_cancelled(sim, false)
+            marrow.sim_set_event_context(sim, marrow.EventContext {
+                player_id: 5u32, dim: 0i32, face: FACE_IN_AIR,
+                flags: EV_FLAG_SNEAKING | bad_flags[fi],
+                item_hash: db_hash("oak_seat"),
+                ..marrow.event_context_empty()
+            })
+            on_item_action()
+            assert !marrow.sim_event_cancelled(sim)
+            assert stack_meta_id(marrow.WorldRead.player_slot_get(5u32, 0u16)) == 0u32
+            fi += 1u64
+        }
+
+        // BEV_NEIGHBOR_CHANGED synchronously connects palisade to adjacent stone.
+        marrow.WorldWrite.set_block(0i32, 6i32, 64i32, 6i32, ST_PAL_BASE)
+        marrow.WorldWrite.set_block(0i32, 6i32, 64i32, 5i32, ST_STONE)
+        marrow.sim_set_block_event(sim, .Some(marrow.BlockHookEvent {
+            kind: marrow.BEV_NEIGHBOR_CHANGED, dim: 0i32, x: 6i32, y: 64i32, z: 6i32,
+            state: ST_PAL_BASE, block_hash: db_hash("oak_palisade"),
+            ..marrow.block_hook_event_empty()
+        }))
+        on_block_event()
+        assert marrow.WorldRead.get_block(0i32, 6i32, 64i32, 6i32) == ST_PAL_BASE + 1u32
+
+        // BEV_STEP_ON on lit brazier hurts living non-fire-immune non-frost-walker, ignores frost walker.
+        let mob: ai.EntityId = marrow.WorldWrite.spawn_entity(0u32, 0i32, marrow.Vec3d { x: 2.5f64, y: 64.85f64, z: 2.5f64 }, 0.3f32, 1.8f32, 20.0f32)
+        marrow.sim_set_block_event(sim, .Some(marrow.BlockHookEvent {
+            kind: marrow.BEV_ENTITY_INSIDE, flags: marrow.BEV_FLAG_LIVING | marrow.BEV_FLAG_FROST_WALKER,
+            dim: 0i32, x: 2i32, y: 64i32, z: 2i32, state: ST_BRAZ_BASE + 1u32,
+            block_hash: db_hash("brazier"), entity_id: mob.bits,
+            ..marrow.block_hook_event_empty()
+        }))
+        on_block_event()
+        let hp_fw: f32 = (marrow.WorldRead.entity_get(mob) ?? marrow.EntityInfo { type_hash: 0u64, dim: 0i32, flags: 0u32, pos: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, vel: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, bb_min: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, bb_max: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, yaw: 0.0f32, pitch: 0.0f32, health: 0.0f32 }).health
+        assert hp_fw == 20.0f32
+
+        marrow.sim_set_block_event(sim, .Some(marrow.BlockHookEvent {
+            kind: marrow.BEV_ENTITY_INSIDE, flags: marrow.BEV_FLAG_LIVING,
+            dim: 0i32, x: 2i32, y: 64i32, z: 2i32, state: ST_BRAZ_BASE + 1u32,
+            block_hash: db_hash("brazier"), entity_id: mob.bits,
+            ..marrow.block_hook_event_empty()
+        }))
+        on_block_event()
+        let hp_after: f32 = (marrow.WorldRead.entity_get(mob) ?? marrow.EntityInfo { type_hash: 0u64, dim: 0i32, flags: 0u32, pos: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, vel: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, bb_min: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, bb_max: marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }, yaw: 0.0f32, pitch: 0.0f32, health: 0.0f32 }).health
+        assert hp_after < 20.0f32
+
+        // Shift hover tooltips: none without Shift, 1 for seat, 8 for support, 2 for copy tool.
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            marrow.sim_set_tooltip_context(mut st, .Some(marrow.TooltipContext {
+                item_hash: db_hash("oak_support"), meta_id: 0u32, count: 1u32, flags: 0u32,
+                container_id: 0i32, slot_index: 0i32, slot_x: 0i32, slot_y: 0i32, slot_w: 16i32, slot_h: 16i32,
+                mouse_x: 8i32, mouse_y: 8i32, kind: marrow.TOOLTIP_KIND_LINES, pad0: 0u8, pad1: 0u16,
+            }))
+        })
+        on_item_tooltip()
+        let n_no_shift: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 { st.tooltip.lines.len() })
+        assert n_no_shift == 0u64
+
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            marrow.sim_set_tooltip_context(mut st, .Some(marrow.TooltipContext {
+                item_hash: db_hash("oak_support"), meta_id: 0u32, count: 1u32, flags: marrow.TOOLTIP_FLAG_SHIFT,
+                container_id: 0i32, slot_index: 0i32, slot_x: 0i32, slot_y: 0i32, slot_w: 16i32, slot_h: 16i32,
+                mouse_x: 8i32, mouse_y: 8i32, kind: marrow.TOOLTIP_KIND_LINES, pad0: 0u8, pad1: 0u16,
+            }))
+        })
+        on_item_tooltip()
+        let n_sup: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 { st.tooltip.lines.len() })
+        assert n_sup == 8u64
+
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            marrow.sim_set_tooltip_context(mut st, .Some(marrow.TooltipContext {
+                item_hash: db_hash("oak_seat"), meta_id: 0u32, count: 1u32, flags: marrow.TOOLTIP_FLAG_SHIFT,
+                container_id: 0i32, slot_index: 0i32, slot_x: 0i32, slot_y: 0i32, slot_w: 16i32, slot_h: 16i32,
+                mouse_x: 8i32, mouse_y: 8i32, kind: marrow.TOOLTIP_KIND_LINES, pad0: 0u8, pad1: 0u16,
+            }))
+        })
+        on_item_tooltip()
+        let n_seat: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 { st.tooltip.lines.len() })
+        assert n_seat == 1u64
+
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            marrow.sim_set_tooltip_context(mut st, .Some(marrow.TooltipContext {
+                item_hash: db_hash(BLOCKSTATE_COPY_ITEM_PATH), meta_id: 0u32, count: 1u32, flags: marrow.TOOLTIP_FLAG_SHIFT,
+                container_id: 0i32, slot_index: 0i32, slot_x: 0i32, slot_y: 0i32, slot_w: 16i32, slot_h: 16i32,
+                mouse_x: 8i32, mouse_y: 8i32, kind: marrow.TOOLTIP_KIND_LINES, pad0: 0u8, pad1: 0u16,
+            }))
+        })
+        on_item_tooltip()
+        let n_copy: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 { st.tooltip.lines.len() })
+        assert n_copy == 2u64
+
+        // Chandelier emitter discovery via BEV_RANDOM_TICK + save/reload + tick_emitters.
+        marrow.WorldWrite.set_block(0i32, 2i32, 66i32, 2i32, ST_CHANDELIER)
+        marrow.sim_set_block_event(sim, .Some(marrow.BlockHookEvent {
+            kind: marrow.BEV_RANDOM_TICK, dim: 0i32, x: 2i32, y: 66i32, z: 2i32,
+            state: ST_CHANDELIER, block_hash: db_hash("chandelier"),
+            ..marrow.block_hook_event_empty()
+        }))
+        on_block_event()
+        on_world_save()
+        on_world_load()
+        let t: u64 = 0u64
+        while t < 64u64 {
+            on_server_tick()
+            t += 1u64
+        }
+        let pcnt: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 { st.ei.particles.len() })
+        assert pcnt >= 8u64
 
         on_shutdown()
     }

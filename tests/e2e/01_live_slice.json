@@ -1,8 +1,8 @@
 {
   "version": 1,
   "id": "db_01_live_slice",
-  "title": "Decorative Blocks 26.4.1 Working-Slice Live E2E",
-  "description": "Verifies creative tab (52 items), all 54 registered blocks and 11 wood sets, cutout rendering, brazier place/extinguish/relight/waterlog, bar panel hand-open and lattice redstone, palisade auto-connect, seat sitting/dismount/break cleanup, switched item models, blockstate_copy_item, and survival 1-consume placement.",
+  "title": "Decorative Blocks 26.4.1 Full-Parity Live E2E + Reload",
+  "description": "Verifies all 55 blocks (including flowing/draping thatch + submerged fog + disable_thatch gamerule + hoe pickup + no bucket pickup), 53 items, creative tab, Shift hover tooltips, ambient particles, bonfire/soul bonfire ItemEntity activation + left-click extinguish, brazier default-lit/step-on-burn/shovel/flint-and-steel hurtAndBreak/water-bucket/splash-potion/fire-charge, support hit-Y + sneak-axe, SwitchableBlockItem in-air sneak-RMB, COOKING_FUEL, bar panel/lattice/palisade/chain, MarrowPlainEntity seat (no vehicle hearts, no build.tooHigh, dismount/break/reload cleanup), blockstate_copy_item UPDATE_KNOWN_SHAPE, Survival 1-consume + hold-break drop, and save/quit/relaunch persistence.",
   "mods": [
     "decorativeblocks"
   ],
@@ -19,9 +19,12 @@
     "MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]",
     "Command failed (result=0): /gamerule",
     "Command failed (result=0): /time set 6000",
-    "Command failed (result=0): /difficulty peaceful",
+    "Command failed (result=0): /difficulty",
     "Command failed (result=0): /clear @p",
     "Command failed (result=0): /kill @e",
+    "Command failed (result=0): /scoreboard",
+    "Command failed (result=0): /save-all",
+    "Command failed (result=0): save-all",
     "Command failed (result=0): fill "
   ],
   "seed": "0x6D6172726F77",
@@ -56,6 +59,10 @@
     "cheats": true,
     "time": 6000,
     "weather": "clear"
+  },
+  "relaunch": {
+    "reuse_game_dir": true,
+    "world": "decorativeblocks_e2e"
   },
   "preamble": [
     {
@@ -111,6 +118,22 @@
       "path": "/act",
       "body": {
         "type": "cmd",
+        "text": "/gamerule fire_spread_radius_around_player 0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule natural_health_regeneration false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
         "text": "/time set 6000"
       }
     },
@@ -127,7 +150,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/difficulty peaceful"
+        "text": "/difficulty normal"
       }
     },
     {
@@ -158,14 +181,22 @@
       "method": "POST",
       "path": "/act",
       "body": {
+        "type": "cmd",
+        "text": "/scoreboard objectives add db_hp dummy"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
         "type": "fill_blocks",
         "min": [
-          -20,
+          -22,
           63,
           -20
         ],
         "max": [
-          20,
+          22,
           63,
           20
         ],
@@ -178,12 +209,12 @@
       "body": {
         "type": "fill_blocks",
         "min": [
-          -20,
+          -22,
           64,
           -20
         ],
         "max": [
-          20,
+          22,
           76,
           20
         ],
@@ -294,7 +325,24 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 8
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 10,
+        "y": 10,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
       }
     },
     {
@@ -314,11 +362,99 @@
       "method": "POST",
       "path": "/act",
       "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 275,
+        "y": 138,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "01c_tooltip_seat_shift.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "01c_tooltip_seat_shift.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 293,
+        "y": 138,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "01d_tooltip_support_shift.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "01d_tooltip_support_shift.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
         "type": "scroll",
         "x": 320,
         "y": 160,
         "dx": 0,
         "dy": -3,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 10,
+        "y": 10,
         "space": "gui"
       }
     },
@@ -379,7 +515,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -2 64 6 decorative_blocks:brazier[lit=true,waterlogged=false]"
+        "text": "/setblock -2 64 6 decorative_blocks:brazier"
       }
     },
     {
@@ -395,7 +531,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 0 64 6 decorative_blocks:soul_brazier[lit=true,waterlogged=false]"
+        "text": "/setblock 0 64 6 decorative_blocks:soul_brazier"
       }
     },
     {
@@ -508,6 +644,78 @@
       "body": {
         "type": "cmd",
         "text": "/setblock 5 66 6 decorative_blocks:chain[axis=z,waterlogged=false]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 64 5 -11 65 9 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 66 6 -11 66 8 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 67 7 -11 67 7 decorative_blocks:oak_beam[axis=x]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 68 7 -11 68 7 decorative_blocks:thatch[level=0]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -10 67 -6 minecraft:stone"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -10 68 -6 decorative_blocks:thatch[level=0]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 64 -9 -13 66 -7 minecraft:glass"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -14 64 -8 -14 65 -8 decorative_blocks:thatch[level=0]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -14 66 -8 minecraft:air"
       }
     },
     {
@@ -1048,16 +1256,78 @@
     },
     {
       "method": "POST",
-      "path": "/wait",
+      "path": "/act",
       "body": {
-        "ticks": 8
+        "type": "cmd",
+        "text": "/setblock -13 65 0 minecraft:barrier"
       }
     },
     {
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 8
+        "ticks": 4
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -2,
+        64,
+        6
+      ],
+      "block": "decorative_blocks:brazier",
+      "props": {
+        "lit": true,
+        "waterlogged": false
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -1,
+        64,
+        6
+      ],
+      "block": "decorative_blocks:brazier",
+      "props": {
+        "lit": false,
+        "waterlogged": false
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -5,
+        64,
+        -9
+      ],
+      "block": "decorative_blocks:oak_seat",
+      "props": {
+        "facing": "south",
+        "post": true,
+        "attached": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        64,
+        6
+      ],
+      "block": "decorative_blocks:soul_brazier",
+      "props": {
+        "lit": true,
+        "waterlogged": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if block 2 65 6 #minecraft:climbable run setblock 0 63 18 minecraft:emerald_block"
       }
     },
     {
@@ -1079,7 +1349,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 4
+        "ticks": 40
       }
     },
     {
@@ -1088,6 +1358,15 @@
       "body": {
         "frames": 8
       }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        63,
+        18
+      ],
+      "block": "minecraft:emerald_block"
     },
     {
       "method": "GET",
@@ -1121,7 +1400,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 4
+        "ticks": 24
       }
     },
     {
@@ -1136,11 +1415,11 @@
       "path": "/screenshot?stage=final",
       "expect_status": 200,
       "expect_content_type": "image/png",
-      "save": "03_cutout_fire_closeup.png"
+      "save": "03_cutout_fire_particles.png"
     },
     {
       "type": "pixel_sanity",
-      "file": "03_cutout_fire_closeup.png",
+      "file": "03_cutout_fire_particles.png",
       "max_checker_edges": 0,
       "reject_blank": true
     },
@@ -1170,7 +1449,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 8
+        "frames": 6
       }
     },
     {
@@ -1212,7 +1491,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 8
+        "frames": 6
       }
     },
     {
@@ -1227,6 +1506,606 @@
       "file": "04_all_11_wood_sets.png",
       "max_checker_edges": 0,
       "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -12.5,
+          66,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 10,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "08_thatch_roof_draping.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "08_thatch_roof_draping.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -13,
+        67,
+        6
+      ],
+      "block": "decorative_blocks:thatch"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -9,
+        67,
+        -6
+      ],
+      "block": "decorative_blocks:thatch"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -9,
+        66,
+        -6
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -13.5,
+          64,
+          -7.5
+        ],
+        "yaw": 0,
+        "pitch": 0,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "08b_thatch_submerged_fog.png"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -10 64 0 minecraft:hay_block"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule decorative_blocks:disable_thatch true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode survival @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p minecraft:shears 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p minecraft:bucket 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p minecraft:iron_hoe 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -9.5,
+          64,
+          -1.5
+        ],
+        "yaw": 0,
+        "pitch": 30,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        64,
+        0
+      ],
+      "block": "minecraft:hay_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule decorative_blocks:disable_thatch false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 12
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:thatch",
+      "props": {
+        "level": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p weapon.mainhand minecraft:shears[minecraft:damage=1] run setblock 1 63 18 minecraft:emerald_block"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        63,
+        18
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:thatch",
+      "props": {
+        "level": 0
+      }
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:bucket",
+      "expected": 1
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -9.5,
+          64,
+          -1.5
+        ],
+        "yaw": 0,
+        "pitch": 33,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 8
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -10,
+        64,
+        0
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode creative @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -6 63 -1 minecraft:netherrack"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -6 64 -1 minecraft:fire"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -4 63 -1 minecraft:soul_soil"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -4 64 -1 minecraft:soul_fire"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:item -5.5 64.4 -0.5 {Item:{id:\"minecraft:blaze_powder\",count:1}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:item -3.5 64.4 -0.5 {Item:{id:\"minecraft:blaze_powder\",count:1}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -4.5,
+          64,
+          -4.5
+        ],
+        "yaw": 0,
+        "pitch": 12,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 24
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -6,
+        64,
+        -1
+      ],
+      "block": "decorative_blocks:bonfire"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -4,
+        64,
+        -1
+      ],
+      "block": "decorative_blocks:soul_bonfire"
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "09_bonfire_ignited.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "09_bonfire_ignited.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -5.5,
+          64,
+          -2.5
+        ],
+        "yaw": 0,
+        "pitch": 37,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -6,
+        64,
+        -1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode survival @p"
+      }
     },
     {
       "method": "POST",
@@ -1265,14 +2144,15 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/give @p decorative_blocks:oak_palisade 1"
+        "text": "/give @p minecraft:water_bucket 1"
       }
     },
     {
       "method": "POST",
-      "path": "/wait",
+      "path": "/act",
       "body": {
-        "ticks": 3
+        "type": "cmd",
+        "text": "/give @p decorative_blocks:oak_palisade 1"
       }
     },
     {
@@ -1348,8 +2228,53 @@
       "method": "POST",
       "path": "/act",
       "body": {
-        "type": "select_hotbar",
-        "slot": 1
+        "type": "cmd",
+        "text": "/effect give @p minecraft:instant_health 1 5 true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          10.5,
+          64.9,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 0,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 12
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute store result score @p db_hp run data get entity @p Health 10"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if score @p db_hp matches ..199 run setblock 2 63 18 minecraft:emerald_block"
       }
     },
     {
@@ -1369,16 +2294,41 @@
     },
     {
       "method": "POST",
-      "path": "/wait",
+      "path": "/act",
       "body": {
-        "ticks": 4
+        "type": "cmd",
+        "text": "/effect give @p minecraft:instant_health 1 5 true"
       }
     },
     {
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 4
+        "ticks": 4
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        2,
+        63,
+        18
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
       }
     },
     {
@@ -1487,6 +2437,30 @@
       "path": "/act",
       "body": {
         "type": "cmd",
+        "text": "/execute if items entity @p weapon.mainhand minecraft:flint_and_steel[minecraft:damage=1] run setblock 3 63 18 minecraft:emerald_block"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        3,
+        63,
+        18
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
         "text": "/setblock 9 64 0 minecraft:glass"
       }
     },
@@ -1518,15 +2492,56 @@
       "method": "POST",
       "path": "/act",
       "body": {
-        "type": "cmd",
-        "text": "/setblock 10 64 0 decorative_blocks:brazier[lit=true,waterlogged=true]"
+        "type": "select_hotbar",
+        "slot": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          10.5,
+          65,
+          -0.5
+        ],
+        "yaw": 0,
+        "pitch": 58,
+        "dim": 0
       }
     },
     {
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 8
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
       }
     },
     {
@@ -1540,6 +2555,132 @@
       "props": {
         "lit": false,
         "waterlogged": true
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 10 64 -9 decorative_blocks:soul_brazier"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:splash_potion 10.5 65.2 -8.5 {Item:{id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}}}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 14
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        10,
+        64,
+        -9
+      ],
+      "block": "decorative_blocks:soul_brazier",
+      "props": {
+        "lit": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode creative @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p minecraft:fire_charge 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          10.5,
+          64,
+          -10.5
+        ],
+        "yaw": 0,
+        "pitch": 29,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        10,
+        64,
+        -9
+      ],
+      "block": "decorative_blocks:soul_brazier",
+      "props": {
+        "lit": true
       }
     },
     {
@@ -1675,7 +2816,7 @@
       "path": "/act",
       "body": {
         "type": "select_hotbar",
-        "slot": 3
+        "slot": 4
       }
     },
     {
@@ -1758,6 +2899,702 @@
       "path": "/act",
       "body": {
         "type": "cmd",
+        "text": "/clear @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p minecraft:iron_axe 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 12 64 -10 decorative_blocks:oak_support[facing=north,horizontal=big,up=true,vertical=small,waterlogged=false]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          12.5,
+          64,
+          -11.5
+        ],
+        "yaw": 0,
+        "pitch": 17.2,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        12,
+        64,
+        -10
+      ],
+      "block": "decorative_blocks:oak_support",
+      "props": {
+        "horizontal": "small",
+        "vertical": "small"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          12.5,
+          64,
+          -11.5
+        ],
+        "yaw": 0,
+        "pitch": 31,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        12,
+        64,
+        -10
+      ],
+      "block": "decorative_blocks:oak_support",
+      "props": {
+        "horizontal": "small",
+        "vertical": "big"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          12.5,
+          64,
+          -11.5
+        ],
+        "yaw": 0,
+        "pitch": 23,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        12,
+        64,
+        -10
+      ],
+      "block": "decorative_blocks:oak_support",
+      "props": {
+        "horizontal": "small",
+        "vertical": "hidden"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          12.5,
+          64,
+          -11.5
+        ],
+        "yaw": 0,
+        "pitch": 10,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        12,
+        64,
+        -10
+      ],
+      "block": "decorative_blocks:oak_support",
+      "props": {
+        "horizontal": "small",
+        "vertical": "small"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p decorative_blocks:oak_support 2"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p decorative_blocks:oak_seat 2"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          17.5,
+          64,
+          -1.5
+        ],
+        "yaw": 0,
+        "pitch": -90,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          17.5,
+          64,
+          -1.5
+        ],
+        "yaw": 0,
+        "pitch": 39,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        17,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:oak_support",
+      "props": {
+        "up": false,
+        "horizontal": "small"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          18.5,
+          64,
+          -1.5
+        ],
+        "yaw": 0,
+        "pitch": -90,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          18.5,
+          64,
+          -1.5
+        ],
+        "yaw": 0,
+        "pitch": 39,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        18,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:oak_seat",
+      "props": {
+        "post": true,
+        "attached": true
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 14 64 -10 minecraft:furnace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace block 14 64 -10 container.0 with minecraft:raw_iron 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace block 14 64 -10 container.1 with decorative_blocks:oak_beam 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 15 64 -10 minecraft:furnace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace block 15 64 -10 container.0 with minecraft:raw_iron 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace block 15 64 -10 container.1 with decorative_blocks:chandelier 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 16 64 -10 minecraft:furnace"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace block 16 64 -10 container.0 with minecraft:raw_iron 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace block 16 64 -10 container.1 with decorative_blocks:crimson_beam 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 8
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        14,
+        64,
+        -10
+      ],
+      "block": "minecraft:furnace",
+      "props": {
+        "lit": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        64,
+        -10
+      ],
+      "block": "minecraft:furnace",
+      "props": {
+        "lit": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        16,
+        64,
+        -10
+      ],
+      "block": "minecraft:furnace",
+      "props": {
+        "lit": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
         "text": "/setblock 10 64 -5 decorative_blocks:oak_seat[attached=true,facing=south,occupied=false,post=false,waterlogged=false]"
       }
     },
@@ -1767,6 +3604,14 @@
       "body": {
         "type": "cmd",
         "text": "/gamemode survival @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
       }
     },
     {
@@ -2135,7 +3980,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 8
+        "ticks": 6
       }
     },
     {
@@ -2152,247 +3997,6 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/gamemode creative @p"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/clear @p"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/give @p decorative_blocks:blockstate_copy_item 1"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/give @p decorative_blocks:oak_seat 1"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/give @p decorative_blocks:oak_seat[minecraft:block_state={post:\"true\"}] 1"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/give @p decorative_blocks:oak_support 1"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/give @p decorative_blocks:oak_support[minecraft:block_state={up:\"false\"}] 1"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/setblock 12 64 -5 decorative_blocks:oak_beam[axis=x]"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/setblock 13 64 -5 decorative_blocks:oak_beam[axis=y]"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "select_hotbar",
-        "slot": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          12.5,
-          64,
-          -6.5
-        ],
-        "yaw": 0,
-        "pitch": 29,
-        "dim": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "frames": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "key",
-        "key": "ShiftLeft",
-        "action": "down"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 180,
-        "button": 1,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 6
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "key",
-        "key": "ShiftLeft",
-        "action": "up"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "teleport",
-        "pos": [
-          13.5,
-          64,
-          -6.5
-        ],
-        "yaw": 0,
-        "pitch": 29,
-        "dim": 0
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "frames": 4
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "click",
-        "x": 320,
-        "y": 180,
-        "button": 1,
-        "action": "tap",
-        "space": "gui"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "ticks": 6
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/screenshot?stage=final",
-      "expect_status": 200,
-      "expect_content_type": "image/png",
-      "save": "06_hotbar_switched_and_copy.png"
-    },
-    {
-      "type": "pixel_sanity",
-      "file": "06_hotbar_switched_and_copy.png",
-      "max_checker_edges": 0,
-      "reject_blank": true
-    },
-    {
-      "type": "block_state",
-      "pos": [
-        13,
-        64,
-        -5
-      ],
-      "block": "decorative_blocks:oak_beam",
-      "props": {
-        "axis": "x"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
-        "text": "/gamemode survival @p"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
         "text": "/clear @p"
       }
     },
@@ -2402,6 +4006,14 @@
       "body": {
         "type": "cmd",
         "text": "/give @p decorative_blocks:rocky_dirt 2"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p minecraft:netherite_shovel 1"
       }
     },
     {
@@ -2473,6 +4085,110 @@
       "type": "item_total_eq",
       "item": "decorative_blocks:rocky_dirt",
       "expected": 1
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 1
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          15.5,
+          64,
+          -6.5
+        ],
+        "yaw": 0,
+        "pitch": 29,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 0,
+        "action": "down",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 16
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 0,
+        "action": "up",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        64,
+        -5
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          15.5,
+          64,
+          -4.5
+        ],
+        "yaw": 0,
+        "pitch": 0,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 16
+      }
+    },
+    {
+      "type": "item_total_eq",
+      "item": "decorative_blocks:rocky_dirt",
+      "expected": 2
     },
     {
       "method": "POST",
@@ -2588,14 +4304,6 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/gamemode creative @p"
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/act",
-      "body": {
-        "type": "cmd",
         "text": "/clear @p"
       }
     },
@@ -2604,7 +4312,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/give @p minecraft:fire_charge 1"
+        "text": "/give @p decorative_blocks:blockstate_copy_item 1"
       }
     },
     {
@@ -2612,7 +4320,55 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 10 64 -9 decorative_blocks:soul_brazier[lit=false,waterlogged=false]"
+        "text": "/give @p decorative_blocks:oak_seat 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p decorative_blocks:oak_seat[minecraft:block_state={post:\"true\"}] 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p decorative_blocks:oak_support 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/give @p decorative_blocks:oak_support[minecraft:block_state={up:\"false\"}] 1"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 12 64 -5 decorative_blocks:oak_beam[axis=x]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 13 64 -5 decorative_blocks:oak_beam[axis=y]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 14 64 -5 decorative_blocks:oak_beam[axis=y]"
       }
     },
     {
@@ -2629,9 +4385,89 @@
       "body": {
         "type": "teleport",
         "pos": [
-          10.5,
+          12.5,
           64,
-          -10.5
+          -6.5
+        ],
+        "yaw": 0,
+        "pitch": 29,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          13.5,
+          64,
+          -6.5
         ],
         "yaw": 0,
         "pitch": 29,
@@ -2674,13 +4510,106 @@
     {
       "type": "block_state",
       "pos": [
-        10,
+        13,
         64,
-        -9
+        -5
       ],
-      "block": "decorative_blocks:soul_brazier",
+      "block": "decorative_blocks:oak_beam",
       "props": {
-        "lit": true
+        "axis": "x"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "06_hotbar_switched_and_copy.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "06_hotbar_switched_and_copy.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "KeyE",
+        "action": "tap"
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": "net.minecraft.client.gui.screens.inventory.InventoryScreen",
+      "timeout_ms": 5000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 248,
+        "y": 247,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "06b_tooltip_copy_shift.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "06b_tooltip_copy_shift.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
       }
     },
     {
@@ -2759,10 +4688,369 @@
     },
     {
       "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 10 64 -5 decorative_blocks:oak_seat[attached=true,facing=south,occupied=false,post=false,waterlogged=false]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 8
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          10.5,
+          64,
+          -5.1
+        ],
+        "yaw": 0,
+        "pitch": 63,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 4
+        "ticks": 6
       }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 8
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/save-all flush"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 12
+      }
+    }
+  ],
+  "reload_steps": [
+    {
+      "type": "wait_state",
+      "field": "client.ready",
+      "value": true,
+      "timeout_ms": 20000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 12
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute unless entity @e[type=decorative_blocks:dummy_entity] run setblock 4 63 18 minecraft:emerald_block"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        4,
+        63,
+        18
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -13,
+        68,
+        7
+      ],
+      "block": "decorative_blocks:thatch",
+      "props": {
+        "level": 0
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -13,
+        67,
+        6
+      ],
+      "block": "decorative_blocks:thatch"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -4,
+        64,
+        -1
+      ],
+      "block": "decorative_blocks:soul_bonfire"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        10,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:brazier",
+      "props": {
+        "lit": false,
+        "waterlogged": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        10,
+        64,
+        -9
+      ],
+      "block": "decorative_blocks:soul_brazier",
+      "props": {
+        "lit": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        12,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:bar_panel",
+      "props": {
+        "open": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:oak_palisade",
+      "props": {
+        "south": true,
+        "west": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        17,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:oak_support",
+      "props": {
+        "up": false,
+        "horizontal": "small"
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        18,
+        64,
+        0
+      ],
+      "block": "decorative_blocks:oak_seat",
+      "props": {
+        "post": true,
+        "attached": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        65,
+        -2
+      ],
+      "block": "minecraft:lantern",
+      "props": {
+        "hanging": true
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        13,
+        64,
+        -5
+      ],
+      "block": "decorative_blocks:oak_beam",
+      "props": {
+        "axis": "x"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          14.5,
+          64,
+          -6.5
+        ],
+        "yaw": 0,
+        "pitch": 29,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 8
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        14,
+        64,
+        -5
+      ],
+      "block": "decorative_blocks:oak_beam",
+      "props": {
+        "axis": "x"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          65,
+          -0.5
+        ],
+        "yaw": 0,
+        "pitch": 8,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 16
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "10_reloaded_persistence.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "10_reloaded_persistence.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
     }
   ],
   "assertions": [

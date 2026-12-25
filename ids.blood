@@ -27,8 +27,14 @@ pub const THATCH_PATH: str = "thatch"
 /// Standalone blockstate copy tool item path (`decorative_blocks:blockstate_copy_item`).
 pub const BLOCKSTATE_COPY_ITEM_PATH: str = "blockstate_copy_item"
 
+/// Custom game rule path (`decorative_blocks:disable_thatch`, upstream `disableThatch`).
+pub const GAME_RULE_DISABLE_THATCH_PATH: str = "disable_thatch"
+
 /// Save blob key for the persisted `MCP1` component intern table (`DBMT` v1).
 pub const SAVE_KEY_META: u64 = 0x4442_4C4B_5F4D_3031u64
+
+/// Save blob key for persisted ambient-particle emitter positions (`DBEM` v1).
+pub const SAVE_KEY_EMITTERS: u64 = 0x4442_4C4B_5F45_3031u64
 
 /// `MCP1` component key storing a copied canonical blockstate string on `blockstate_copy_item`.
 pub const COMP_KEY_BLOCKSTATE_CLIP: str = "decorative_blocks:blockstate"
@@ -45,8 +51,11 @@ pub const WOOD_COUNT: u64 = 11u64
 /// Number of upstream beam blocks (bamboo has no beam in upstream 5.0.2).
 pub const BEAM_COUNT: u64 = 10u64
 
-/// Number of currently registered blocks (54 of 55; `thatch` waits on `DB-GAP-01`).
-pub const REGISTERED_BLOCK_COUNT: u64 = 54u64
+/// Total registered blocks in Minecraft (54 `TBL_BLOCK` + 1 `MFLX` `MarrowLiquidBlock` `thatch`).
+pub const REGISTERED_BLOCK_COUNT: u64 = 55u64
+
+/// Number of `TBL_BLOCK` records (the 55th block `thatch` is registered via `TBL_FLUID` + `MFLX`).
+pub const TBL_BLOCK_COUNT: u64 = 54u64
 
 /// Number of registered items (52 block items + `blockstate_copy_item`).
 pub const REGISTERED_ITEM_COUNT: u64 = 53u64
@@ -113,6 +122,24 @@ pub const SUPPORT_THICKNESS: f64 = 0.1875f64
 
 /// Upstream `SupportBlock` upper-slab bottom threshold in blocks (`13 / 16`).
 pub const SUPPORT_TOP_THRESHOLD: f64 = 0.8125f64
+
+/// Upstream `BrazierBlock.entityInside` minimum local Y (`13.5 / 16.0 - 0.1`).
+pub const BRAZIER_BURN_MIN_Y: f64 = 0.74375f64
+
+/// Upstream `BonfireBlock.entityInside` burn duration in ticks (3 seconds).
+pub const BONFIRE_IGNITE_TICKS: i32 = 60i32
+
+/// Default vanilla block interaction reach in blocks for hoe thatch pickup.
+pub const DEFAULT_BLOCK_REACH: f32 = 4.5f32
+
+/// Upstream `ThatchFluid` submerged fog start distance in blocks.
+pub const THATCH_FOG_START: f32 = 0.25f32
+
+/// Upstream `ThatchFluid` submerged fog end distance in blocks.
+pub const THATCH_FOG_END: f32 = 1.0f32
+
+/// Upstream `ThatchFluid` fall damage / distance multiplier (`0.2x`).
+pub const THATCH_FALL_MULT: f32 = 0.2f32
 
 /// All 11 vanilla wood types in upstream `VanillaWoodTypes.VANILLA` (5.0.2).
 @derive(Copy, Eq)
@@ -190,6 +217,8 @@ pub enum DbBlockKind {
     StonePillar
     /// `decorative_blocks:rocky_dirt`.
     RockyDirt
+    /// `decorative_blocks:thatch` (`MarrowLiquidBlock` paired with `TBL_FLUID`).
+    Thatch
     /// `decorative_blocks:<wood>_beam`.
     Beam {
         /// Wood type (never `.Bamboo`).
@@ -284,6 +313,18 @@ pub fn wood_map_color(w: WoodType) -> u32 {
     }
 }
 
+/// Returns the vanilla `BlockSound` preset matching upstream `WoodType.soundType()`.
+@budget(max_heap_allocs: 0)
+pub fn wood_block_sound(w: WoodType) -> content.BlockSound {
+    match w {
+        .Cherry => .CherryWood,
+        .Bamboo => .BambooWood,
+        .Crimson => .NetherWood,
+        .Warped => .NetherWood,
+        _ => .Wood,
+    }
+}
+
 /// Returns the `<wood>_beam` path string.
 @budget(max_heap_allocs: 0)
 pub fn beam_path(w: WoodType) -> str {
@@ -361,6 +402,7 @@ pub fn support_path(w: WoodType) -> str {
 pub fn block_flammability(kind: DbBlockKind) -> (u16, u16) {
     match kind {
         .Lattice => (5u16, 20u16),
+        .Thatch => (60u16, 80u16),
         .Beam { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
         .Palisade { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
         .Seat { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
@@ -514,6 +556,7 @@ pub fn classify_block_hash(h: u64) -> Option<DbBlockKind> {
     if h == db_hash("chain") { return .Some(.Chain) }
     if h == db_hash("stone_pillar") { return .Some(.StonePillar) }
     if h == db_hash("rocky_dirt") { return .Some(.RockyDirt) }
+    if h == db_hash(THATCH_PATH) { return .Some(.Thatch) }
     let woods: [WoodType; 11] = all_woods()
     let i: u64 = 0u64
     while i < WOOD_COUNT {
@@ -550,6 +593,7 @@ pub fn block_kind_path(kind: DbBlockKind) -> str {
         .Chain => "chain",
         .StonePillar => "stone_pillar",
         .RockyDirt => "rocky_dirt",
+        .Thatch => THATCH_PATH,
         .Beam { wood } => beam_path(wood),
         .Palisade { wood } => palisade_path(wood),
         .Seat { wood } => seat_path(wood),
@@ -607,6 +651,38 @@ pub fn is_vanilla_axe_hash(item_hash: u64) -> bool {
         || item_hash == mc_hash("golden_axe")
         || item_hash == mc_hash("diamond_axe")
         || item_hash == mc_hash("netherite_axe")
+}
+
+/// Returns `true` if `item_hash` is a vanilla 26.4.1 hoe.
+@budget(max_heap_allocs: 0)
+pub fn is_vanilla_hoe_hash(item_hash: u64) -> bool {
+    item_hash == mc_hash("wooden_hoe")
+        || item_hash == mc_hash("stone_hoe")
+        || item_hash == mc_hash("copper_hoe")
+        || item_hash == mc_hash("iron_hoe")
+        || item_hash == mc_hash("golden_hoe")
+        || item_hash == mc_hash("diamond_hoe")
+        || item_hash == mc_hash("netherite_hoe")
+}
+
+/// Returns `true` if `item_hash` is vanilla shears.
+@budget(max_heap_allocs: 0)
+pub fn is_vanilla_shears_hash(item_hash: u64) -> bool {
+    item_hash == mc_hash("shears")
+}
+
+/// Returns `true` if `kind` emits ambient particles or sounds.
+@budget(max_heap_allocs: 0)
+pub fn is_emitter_kind(kind: DbBlockKind) -> bool {
+    match kind {
+        .Brazier => true,
+        .SoulBrazier => true,
+        .Chandelier => true,
+        .SoulChandelier => true,
+        .Bonfire => true,
+        .SoulBonfire => true,
+        _ => false,
+    }
 }
 
 /// Returns `true` if `base_id` is a vanilla 26.4.1 lantern block ID.

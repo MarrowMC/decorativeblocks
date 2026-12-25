@@ -2,7 +2,7 @@
   "version": 1,
   "id": "db_02_ultrawide_3440",
   "title": "Decorative Blocks 26.4.1 Ultrawide 3440x1440 (guiScale 3)",
-  "description": "Verifies creative tab, standalone showcase, and all 11 wood sets at 3440x1440 with guiScale 3.",
+  "description": "Verifies standalone showcase with particles, draping thatch roof, all 11 wood sets, creative tab, and Shift hover tooltip at 3440x1440 guiScale 3.",
   "mods": [
     "decorativeblocks"
   ],
@@ -19,9 +19,12 @@
     "MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]",
     "Command failed (result=0): /gamerule",
     "Command failed (result=0): /time set 6000",
-    "Command failed (result=0): /difficulty peaceful",
+    "Command failed (result=0): /difficulty",
     "Command failed (result=0): /clear @p",
     "Command failed (result=0): /kill @e",
+    "Command failed (result=0): /scoreboard",
+    "Command failed (result=0): /save-all",
+    "Command failed (result=0): save-all",
     "Command failed (result=0): fill "
   ],
   "seed": "0x6D6172726F77",
@@ -50,7 +53,7 @@
     "pauseOnLostFocus": false
   },
   "world": {
-    "name": "decorativeblocks_e2e",
+    "name": "decorativeblocks_uw",
     "preset": "superflat",
     "mode": "creative",
     "cheats": true,
@@ -111,6 +114,22 @@
       "path": "/act",
       "body": {
         "type": "cmd",
+        "text": "/gamerule fire_spread_radius_around_player 0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule natural_health_regeneration false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
         "text": "/time set 6000"
       }
     },
@@ -127,7 +146,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/difficulty peaceful"
+        "text": "/difficulty normal"
       }
     },
     {
@@ -158,14 +177,22 @@
       "method": "POST",
       "path": "/act",
       "body": {
+        "type": "cmd",
+        "text": "/scoreboard objectives add db_hp dummy"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
         "type": "fill_blocks",
         "min": [
-          -20,
+          -22,
           63,
           -20
         ],
         "max": [
-          20,
+          22,
           63,
           20
         ],
@@ -178,12 +205,12 @@
       "body": {
         "type": "fill_blocks",
         "min": [
-          -20,
+          -22,
           64,
           -20
         ],
         "max": [
-          20,
+          22,
           76,
           20
         ],
@@ -249,7 +276,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock -2 64 6 decorative_blocks:brazier[lit=true,waterlogged=false]"
+        "text": "/setblock -2 64 6 decorative_blocks:brazier"
       }
     },
     {
@@ -265,7 +292,7 @@
       "path": "/act",
       "body": {
         "type": "cmd",
-        "text": "/setblock 0 64 6 decorative_blocks:soul_brazier[lit=true,waterlogged=false]"
+        "text": "/setblock 0 64 6 decorative_blocks:soul_brazier"
       }
     },
     {
@@ -378,6 +405,78 @@
       "body": {
         "type": "cmd",
         "text": "/setblock 5 66 6 decorative_blocks:chain[axis=z,waterlogged=false]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 64 5 -11 65 9 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 66 6 -11 66 8 minecraft:oak_planks"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 67 7 -11 67 7 decorative_blocks:oak_beam[axis=x]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 68 7 -11 68 7 decorative_blocks:thatch[level=0]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -10 67 -6 minecraft:stone"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -10 68 -6 decorative_blocks:thatch[level=0]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -15 64 -9 -13 66 -7 minecraft:glass"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/fill -14 64 -8 -14 65 -8 decorative_blocks:thatch[level=0]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -14 66 -8 minecraft:air"
       }
     },
     {
@@ -918,16 +1017,10 @@
     },
     {
       "method": "POST",
-      "path": "/wait",
+      "path": "/act",
       "body": {
-        "ticks": 8
-      }
-    },
-    {
-      "method": "POST",
-      "path": "/wait",
-      "body": {
-        "frames": 8
+        "type": "cmd",
+        "text": "/setblock -13 65 0 minecraft:barrier"
       }
     },
     {
@@ -949,7 +1042,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "ticks": 4
+        "ticks": 40
       }
     },
     {
@@ -969,6 +1062,48 @@
     {
       "type": "pixel_sanity",
       "file": "uw_01_standalone_3440.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -12.5,
+          66,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 10,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "uw_04_thatch_roof_3440.png"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "uw_04_thatch_roof_3440.png",
       "max_checker_edges": 0,
       "reject_blank": true
     },
@@ -998,7 +1133,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 8
+        "frames": 6
       }
     },
     {
@@ -1080,6 +1215,32 @@
       "method": "POST",
       "path": "/wait",
       "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 547,
+        "y": 198,
+        "space": "gui"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
         "frames": 8
       }
     },
@@ -1088,13 +1249,22 @@
       "path": "/screenshot?stage=final",
       "expect_status": 200,
       "expect_content_type": "image/png",
-      "save": "uw_03_creative_tab_3440.png"
+      "save": "uw_03_creative_tab_tooltip_3440.png"
     },
     {
       "type": "pixel_sanity",
-      "file": "uw_03_creative_tab_3440.png",
+      "file": "uw_03_creative_tab_tooltip_3440.png",
       "max_checker_edges": 0,
       "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      }
     },
     {
       "method": "POST",

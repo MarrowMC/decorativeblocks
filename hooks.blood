@@ -1,7 +1,7 @@
 namespace decorativeblocks
 
-// Marrow SDK v3 lifecycle and server-authoritative gameplay hooks for
-// `decorativeblocks` (unofficial Marrow port of Decorative Blocks 5.0.2).
+// Marrow SDK v3 lifecycle, server-authoritative gameplay, and client tooltip
+// hooks for `decorativeblocks` (unofficial Marrow port of Decorative Blocks 5.0.2).
 //
 // Live state is boxed behind an 8-byte `std.Box<LiveState>` inside
 // `marrow.StateLease` so hook stack frames stay well under 128 KiB.
@@ -12,7 +12,7 @@ pub const MAX_ACTIVE_SEATS: u64 = 512u64
 /// Grace ticks after spawning a seat entity before requiring mirror-confirmed riding.
 pub const SEAT_MOUNT_GRACE_TICKS: u64 = 10u64
 
-/// Maximum recent `blockstate_copy_item` paste guards so `block_changes` does not overwrite a paste.
+/// Maximum recent `blockstate_copy_item` paste guards so neighbor/change sync does not overwrite a paste.
 priv const MAX_RECENT_PASTES: u64 = 64u64
 
 /// Lifetime in ticks for a `blockstate_copy_item` paste guard entry.
@@ -21,8 +21,21 @@ priv const PASTE_GUARD_TICKS: u64 = 4u64
 /// Maximum `BlockChange` entries drained per `on_server_tick`.
 priv const BLOCK_CHANGES_BATCH: u64 = 128u64
 
-/// Maximum collision boxes read when testing `isFaceSturdy` / `canSupportCenter`.
-priv const MAX_PROBE_BOXES: u64 = 16u64
+/// Maximum ambient emitters ticked per `on_server_tick`.
+priv const MAX_EMITTER_FIRES_PER_TICK: u64 = 48u64
+
+/// Squared distance (32 blocks) within which ambient emitter particles/sounds fire.
+priv const EMITTER_RANGE_SQ: f64 = 1024.0f64
+
+/// Bitmask of non-plain `HOOK_ITEM_ACTION` sub-events ignored by `use()` / `useOn()` handlers.
+priv const ITEM_ACTION_IGNORE_MASK: u32 = marrow.EV_FLAG_ENTITY_INTERACT
+    | marrow.EV_FLAG_ITEM_FINISH_USE
+    | marrow.EV_FLAG_ITEM_USE_TICK
+    | marrow.EV_FLAG_ITEM_RELEASE_USE
+    | marrow.EV_FLAG_USE_FIRST
+    | marrow.EV_FLAG_ITEM_STACK_ON_ME
+    | marrow.EV_FLAG_ITEM_STACK_ON_OTHER
+    | marrow.EV_FLAG_ITEM_CRAFTED
 
 /// One active `decorative_blocks:dummy_entity` seat session (session-only, never persisted).
 @derive(Copy, Eq)
@@ -49,7 +62,7 @@ pub struct ActiveSeat {
     pub confirmed: bool
 }
 
-/// Short-lived guard preventing `block_changes` from re-running palisade/seat auto-connect on a pasted block.
+/// Short-lived guard preventing `block_changes` / `BEV_NEIGHBOR_CHANGED` from overwriting a pasted block.
 @derive(Copy, Eq)
 priv struct PasteGuard {
     priv dim: i32
@@ -57,6 +70,38 @@ priv struct PasteGuard {
     priv y: i32
     priv z: i32
     priv expires_tick: u64
+}
+
+/// Cached numeric `BlockState` IDs for zero-allocation ambient emitter ticking.
+@derive(Copy, Eq)
+priv struct EmitterStateCache {
+    priv ready: bool
+    priv brazier_lit: u32
+    priv brazier_unlit: u32
+    priv brazier_wl: u32
+    priv soul_brazier_lit: u32
+    priv soul_brazier_unlit: u32
+    priv soul_brazier_wl: u32
+    priv chandelier: u32
+    priv soul_chandelier: u32
+    priv bonfire: u32
+    priv soul_bonfire: u32
+}
+
+priv fn emitter_cache_empty() -> EmitterStateCache {
+    EmitterStateCache {
+        ready: false
+        brazier_lit: 0u32
+        brazier_unlit: 0u32
+        brazier_wl: 0u32
+        soul_brazier_lit: 0u32
+        soul_brazier_unlit: 0u32
+        soul_brazier_wl: 0u32
+        chandelier: 0u32
+        soul_chandelier: 0u32
+        bonfire: 0u32
+        soul_bonfire: 0u32
+    }
 }
 
 /// Complete runtime state for `decorativeblocks` (always heap-allocated behind `std.Box<LiveState>`).
@@ -67,13 +112,17 @@ pub struct LiveState {
     pub meta: component.ComponentInternTable
     /// Active seated-player anchor entities (session-only).
     pub seats: Vec<ActiveSeat>
+    /// Tracked ambient-particle/sound emitter blocks (persisted under `SAVE_KEY_EMITTERS`).
+    pub emitters: Vec<EmitterPos>
+    /// Cached numeric state IDs for ambient emitters (session-only).
+    priv ecache: EmitterStateCache
     /// Recent `blockstate_copy_item` paste positions.
     priv pastes: Vec<PasteGuard>
     /// Last processed `WorldRead.block_changes` sequence number.
     pub last_change_seq: u64
-    /// Deterministic xorshift64* PRNG state for sound pitch jitter.
+    /// Deterministic xorshift64* PRNG state for particles and sound pitch jitter.
     pub rng: u64
-    /// True when `meta` has unsaved entries.
+    /// True when `meta` or `emitters` has unsaved changes.
     pub dirty: bool
 }
 
@@ -83,6 +132,8 @@ pub fn LiveState.new() -> LiveState {
         cfg: default_config()
         meta: component.ComponentInternTable.new_blood_range()
         seats: Vec.new<ActiveSeat>()
+        emitters: Vec.new<EmitterPos>()
+        ecache: emitter_cache_empty()
         pastes: Vec.new<PasteGuard>()
         last_change_seq: 0u64
         rng: 0x4442_4C4B_2026_0502u64
@@ -110,6 +161,22 @@ pub fn next_rand_f32(mut rng: u64) -> f32 {
     let mixed: u64 = x * 0x2545_F491_4F6C_DD1Du64
     let top24: u32 = ((mixed >> 40u64) & 0x00FF_FFFFu64).to_u32()
     top24.to_f32() / 16_777_216.0f32
+}
+
+/// Advances the internal xorshift64* PRNG and returns an integer in `[0, bound)`.
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn next_rand_u32(mut rng: u64, bound: u32) -> u32 {
+    if bound <= 1u32 {
+        return 0u32
+    }
+    let x: u64 = if rng == 0u64 { 0x9E37_79B9_7F4A_7C15u64 } else { rng }
+    x = x ^ (x >> 12u64)
+    x = x ^ (x << 25u64)
+    x = x ^ (x >> 27u64)
+    rng = x
+    let mixed: u64 = x * 0x2545_F491_4F6C_DD1Du64
+    ((mixed >> 32u64).to_u32()) % bound
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +244,13 @@ priv fn set_state_by_name(dim: i32, x: i32, y: i32, z: i32, name: str) -> bool n
     true
 }
 
+priv fn set_state_by_name_flags(dim: i32, x: i32, y: i32, z: i32, name: str, flags: u32) -> bool needs { marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(sid) = marrow.WorldRead.block_state_id(name) else {
+        return false
+    }
+    marrow.WorldWrite.set_block_flags(dim, x, y, z, sid, flags)
+}
+
 priv fn play_block_sound(sound_hash: u64, dim: i32, x: i32, y: i32, z: i32, vol: f32, pitch: f32) needs { marrow.WorldWrite } {
     let pos: marrow.Vec3d = marrow.Vec3d {
         x: x.to_f64() + 0.5f64
@@ -184,6 +258,14 @@ priv fn play_block_sound(sound_hash: u64, dim: i32, x: i32, y: i32, z: i32, vol:
         z: z.to_f64() + 0.5f64
     }
     marrow.WorldWrite.play_sound(sound_hash, 0u64, dim, pos, vol, pitch, 0u16)
+}
+
+priv fn emit_one_particle(dim: i32, part_hash: u64, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) needs { marrow.WorldWrite } {
+    // `count == 0` in `ServerLevel.sendParticles` spawns 1 particle with exact velocity `delta * speed`.
+    let pos: marrow.Vec3d = marrow.Vec3d { x, y, z }
+    let vel: marrow.Vec3d = marrow.Vec3d { x: vx, y: vy, z: vz }
+    let speed: f32 = if vx == 0.0f64 && vy == 0.0f64 && vz == 0.0f64 { 0.0f32 } else { 1.0f32 }
+    let _: bool = marrow.WorldWrite.spawn_particle(dim, part_hash, pos, vel, speed, 0u32, 0u64, 0u32)
 }
 
 priv fn has_tag_hash(tag_hash: u64, entry_hash: u64) -> bool needs { marrow.Data } {
@@ -194,67 +276,75 @@ priv fn has_tag_hash(tag_hash: u64, entry_hash: u64) -> bool needs { marrow.Data
 }
 
 priv fn is_shovel_item(item_hash: u64) -> bool needs { marrow.Data } {
-    if item_hash == 0u64 {
-        return false
-    }
-    has_tag_hash(mc_hash("shovels"), item_hash) || is_vanilla_shovel_hash(item_hash)
+    item_hash != 0u64 && (has_tag_hash(mc_hash("shovels"), item_hash) || is_vanilla_shovel_hash(item_hash))
 }
 
 priv fn is_axe_item(item_hash: u64) -> bool needs { marrow.Data } {
+    item_hash != 0u64 && (has_tag_hash(mc_hash("axes"), item_hash) || is_vanilla_axe_hash(item_hash))
+}
+
+priv fn is_hoe_item(item_hash: u64) -> bool needs { marrow.Data } {
+    item_hash != 0u64 && (has_tag_hash(mc_hash("hoes"), item_hash) || is_vanilla_hoe_hash(item_hash))
+}
+
+priv fn is_shears_item(item_hash: u64) -> bool needs { marrow.Data } {
     if item_hash == 0u64 {
         return false
     }
-    has_tag_hash(mc_hash("axes"), item_hash) || is_vanilla_axe_hash(item_hash)
+    is_vanilla_shears_hash(item_hash)
+        || has_tag_hash(content.id_hash("c", "tools/shear"), item_hash)
+        || has_tag_hash(content.id_hash("c", "shears"), item_hash)
+}
+
+priv fn is_bonfire_activator(item_hash: u64) -> bool needs { marrow.Data } {
+    item_hash != 0u64 && has_tag_hash(db_hash("bonfire_activators"), item_hash)
+}
+
+priv fn is_thatch_disabled(dim: i32, cfg: DbConfig) -> bool needs { marrow.WorldRead } {
+    match marrow.WorldRead.game_rule_bool(dim, db_hash(GAME_RULE_DISABLE_THATCH_PATH)) {
+        .Some(v) => v,
+        .None => cfg.disable_thatch,
+    }
+}
+
+priv fn block_facts_flags(state_id: u32) -> u32 needs { marrow.WorldRead } {
+    if state_id == 0u32 || state_id == marrow.BLOCK_UNLOADED {
+        return 0u32
+    }
+    let req: [u32; 1] = [state_id]
+    let facts: [marrow.BlockFacts; 1] = [marrow.block_facts_empty()]
+    if marrow.WorldRead.block_facts(req, mut facts) == 0u32 {
+        return 0u32
+    }
+    let f: u32 = facts[0u64].flags
+    if (f & marrow.BLOCK_KNOWN) == 0u32 { 0u32 } else { f }
 }
 
 priv fn state_face_sturdy(state_id: u32, face: u8) -> bool needs { marrow.WorldRead } {
-    if state_id == 0u32 || state_id == marrow.BLOCK_UNLOADED {
-        return false
-    }
-    let req: [u32; 1] = [state_id]
-    let facts: [marrow.BlockFacts; 1] = [marrow.block_facts_empty()]
-    if marrow.WorldRead.block_facts(req, mut facts) == 0u32 {
-        return false
-    }
-    let f: marrow.BlockFacts = facts[0u64]
-    if (f.flags & marrow.BLOCK_KNOWN) == 0u32 || f.box_count == 0u32 {
-        return false
-    }
-    let cnt: u64 = if f.box_count.to_u64() > MAX_PROBE_BOXES { MAX_PROBE_BOXES } else { f.box_count.to_u64() }
-    let buf: [f32; 96] = [0.0f32; 96]
-    let got: u32 = marrow.WorldRead.block_boxes(f.first_box, mut buf[0u64..cnt * 6u64])
-    let n: u64 = if got.to_u64() < cnt { got.to_u64() } else { cnt }
-    boxes_cover_full_face(buf[0u64..n * 6u64], n, face)
+    let f: u32 = block_facts_flags(state_id)
+    f != 0u32 && marrow.block_face_sturdy(f, face)
 }
 
 priv fn state_supports_center_up(state_id: u32) -> bool needs { marrow.WorldRead } {
-    if state_id == 0u32 || state_id == marrow.BLOCK_UNLOADED {
+    (block_facts_flags(state_id) & marrow.BLOCK_SUPPORT_CENTER_UP) != 0u32
+}
+
+priv fn is_seat_attachable_state(sid: u32) -> bool needs { marrow.WorldRead, marrow.Data } {
+    if sid == 0u32 || sid == marrow.BLOCK_UNLOADED {
         return false
     }
-    let req: [u32; 1] = [state_id]
-    let facts: [marrow.BlockFacts; 1] = [marrow.block_facts_empty()]
-    if marrow.WorldRead.block_facts(req, mut facts) == 0u32 {
-        return false
+    if state_name_of(sid) is .Some(nm) {
+        if parse_block_state(nm) is .Some(ps) {
+            if is_lantern_block_id(ps.base) || has_tag_hash(mc_hash("lanterns"), content.id_hash_full(ps.base)) {
+                return true
+            }
+        }
     }
-    let f: marrow.BlockFacts = facts[0u64]
-    if (f.flags & marrow.BLOCK_KNOWN) == 0u32 || f.box_count == 0u32 {
-        return false
-    }
-    let cnt: u64 = if f.box_count.to_u64() > MAX_PROBE_BOXES { MAX_PROBE_BOXES } else { f.box_count.to_u64() }
-    let buf: [f32; 96] = [0.0f32; 96]
-    let got: u32 = marrow.WorldRead.block_boxes(f.first_box, mut buf[0u64..cnt * 6u64])
-    let n: u64 = if got.to_u64() < cnt { got.to_u64() } else { cnt }
-    boxes_support_center_up(buf[0u64..n * 6u64], n)
+    state_supports_center_up(sid)
 }
 
 priv fn is_seat_attachable_below(dim: i32, x: i32, y: i32, z: i32) -> bool needs { marrow.WorldRead, marrow.Data } {
-    let .Some((sid, ps)) = parsed_state_at(dim, x, y - 1i32, z) else {
-        return false
-    }
-    if is_lantern_block_id(ps.base) || has_tag_hash(mc_hash("lanterns"), content.id_hash_full(ps.base)) {
-        return true
-    }
-    state_supports_center_up(sid)
+    is_seat_attachable_state(marrow.WorldRead.get_block(dim, x, y - 1i32, z))
 }
 
 priv fn can_palisade_connect_at(dim: i32, nx: i32, ny: i32, nz: i32, face_toward_self: Facing) -> bool needs { marrow.WorldRead, marrow.Data } {
@@ -262,9 +352,11 @@ priv fn can_palisade_connect_at(dim: i32, nx: i32, ny: i32, nz: i32, face_toward
         return false
     }
     let bh: u64 = content.id_hash_full(ps.base)
-    let sturdy: bool = state_face_sturdy(sid, facing_to_3d(face_toward_self))
+    let ff: u32 = block_facts_flags(sid)
+    let sturdy: bool = ff != 0u32 && marrow.block_face_sturdy(ff, facing_to_3d(face_toward_self))
+    let is_exc: bool = (ff & marrow.BLOCK_CONNECT_EXCEPTION) != 0u32
     let is_gate: bool = has_tag_hash(mc_hash("fence_gates"), bh)
-    let is_leaves: bool = has_tag_hash(mc_hash("leaves"), bh)
+    let is_leaves: bool = is_exc || has_tag_hash(mc_hash("leaves"), bh)
     let is_shulker: bool = has_tag_hash(mc_hash("shulker_boxes"), bh)
     palisade_can_connect(ps, sturdy, face_toward_self, is_gate, is_leaves, is_shulker)
 }
@@ -286,14 +378,30 @@ priv fn refresh_palisade_at(dim: i32, x: i32, y: i32, z: i32) needs { marrow.Wor
     }
 }
 
-priv fn refresh_above_dependent(dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+priv fn refresh_seat_attached_at(dim: i32, x: i32, y: i32, z: i32, allow_detach: bool) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let .Some((_sid, ps)) = parsed_state_at(dim, x, y, z) else { return }
+    let .Some(kind) = classify_block_hash(content.id_hash_full(ps.base)) else { return }
+    let .Seat { wood } = kind else { return }
+    let cur: SeatState = decode_seat_state(ps)
+    let want_att: bool = is_seat_attachable_below(dim, x, y, z)
+    if cur.attached != want_att && (want_att || allow_detach) {
+        let next: SeatState = cur
+        next.attached = want_att
+        let _: bool = set_state_by_name(dim, x, y, z, format_seat_state(wood, next))
+    }
+}
+
+priv fn refresh_above_dependent_with_state(dim: i32, x: i32, y: i32, z: i32, below_sid: u32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    if below_sid == marrow.BLOCK_UNLOADED {
+        return
+    }
     let ay: i32 = y + 1i32
     let .Some((_sid, ps)) = parsed_state_at(dim, x, ay, z) else { return }
     let .Some(kind) = classify_block_hash(content.id_hash_full(ps.base)) else { return }
     match kind {
         .Seat { wood } => {
             let cur: SeatState = decode_seat_state(ps)
-            let want_att: bool = is_seat_attachable_below(dim, x, ay, z)
+            let want_att: bool = is_seat_attachable_state(below_sid)
             if cur.attached != want_att {
                 let next: SeatState = cur
                 next.attached = want_att
@@ -301,13 +409,11 @@ priv fn refresh_above_dependent(dim: i32, x: i32, y: i32, z: i32) needs { marrow
             }
         },
         .Bonfire => {
-            let below_sid: u32 = marrow.WorldRead.get_block(dim, x, y, z)
             if !state_face_sturdy(below_sid, content.FACE_UP) {
                 marrow.WorldWrite.set_block(dim, x, ay, z, 0u32)
             }
         },
         .SoulBonfire => {
-            let below_sid: u32 = marrow.WorldRead.get_block(dim, x, y, z)
             if !state_face_sturdy(below_sid, content.FACE_UP) {
                 marrow.WorldWrite.set_block(dim, x, ay, z, 0u32)
             }
@@ -316,12 +422,260 @@ priv fn refresh_above_dependent(dim: i32, x: i32, y: i32, z: i32) needs { marrow
     }
 }
 
-priv fn refresh_neighbors_around(dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
-    refresh_palisade_at(dim, x, y, z - 1i32)
-    refresh_palisade_at(dim, x + 1i32, y, z)
-    refresh_palisade_at(dim, x, y, z + 1i32)
-    refresh_palisade_at(dim, x - 1i32, y, z)
-    refresh_above_dependent(dim, x, y, z)
+priv fn refresh_above_dependent(dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let below_sid: u32 = marrow.WorldRead.get_block(dim, x, y, z)
+    refresh_above_dependent_with_state(dim, x, y, z, below_sid)
+}
+
+priv fn refresh_neighbors_around(st: LiveState, dim: i32, x: i32, y: i32, z: i32, now: u64) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    if !is_paste_guarded(st, dim, x, y, z - 1i32, now) { refresh_palisade_at(dim, x, y, z - 1i32) }
+    if !is_paste_guarded(st, dim, x + 1i32, y, z, now) { refresh_palisade_at(dim, x + 1i32, y, z) }
+    if !is_paste_guarded(st, dim, x, y, z + 1i32, now) { refresh_palisade_at(dim, x, y, z + 1i32) }
+    if !is_paste_guarded(st, dim, x - 1i32, y, z, now) { refresh_palisade_at(dim, x - 1i32, y, z) }
+    if !is_paste_guarded(st, dim, x, y + 1i32, z, now) { refresh_above_dependent(dim, x, y, z) }
+}
+
+// ---------------------------------------------------------------------------
+// Ambient emitter tracking & `animateTick` particle/sound emission
+// ---------------------------------------------------------------------------
+
+priv fn ensure_emitter_cache(mut st: LiveState) needs { marrow.WorldRead } {
+    if st.ecache.ready {
+        return
+    }
+    st.ecache.brazier_lit = marrow.WorldRead.block_state_id("decorative_blocks:brazier[lit=true,waterlogged=false]") ?? 0u32
+    st.ecache.brazier_unlit = marrow.WorldRead.block_state_id("decorative_blocks:brazier[lit=false,waterlogged=false]") ?? 0u32
+    st.ecache.brazier_wl = marrow.WorldRead.block_state_id("decorative_blocks:brazier[lit=false,waterlogged=true]") ?? 0u32
+    st.ecache.soul_brazier_lit = marrow.WorldRead.block_state_id("decorative_blocks:soul_brazier[lit=true,waterlogged=false]") ?? 0u32
+    st.ecache.soul_brazier_unlit = marrow.WorldRead.block_state_id("decorative_blocks:soul_brazier[lit=false,waterlogged=false]") ?? 0u32
+    st.ecache.soul_brazier_wl = marrow.WorldRead.block_state_id("decorative_blocks:soul_brazier[lit=false,waterlogged=true]") ?? 0u32
+    st.ecache.chandelier = marrow.WorldRead.block_state_id("decorative_blocks:chandelier") ?? 0u32
+    st.ecache.soul_chandelier = marrow.WorldRead.block_state_id("decorative_blocks:soul_chandelier") ?? 0u32
+    st.ecache.bonfire = marrow.WorldRead.block_state_id("decorative_blocks:bonfire") ?? 0u32
+    st.ecache.soul_bonfire = marrow.WorldRead.block_state_id("decorative_blocks:soul_bonfire") ?? 0u32
+    if st.ecache.brazier_lit != 0u32 || st.ecache.bonfire != 0u32 || st.ecache.chandelier != 0u32 {
+        st.ecache.ready = true
+    }
+}
+
+priv fn track_emitter(mut st: LiveState, dim: i32, x: i32, y: i32, z: i32, kind: u8) {
+    if kind == 0u8 {
+        return
+    }
+    let i: u64 = 0u64
+    while i < st.emitters.len() {
+        let e: EmitterPos = st.emitters[i]
+        if e.dim == dim && e.x == x && e.y == y && e.z == z {
+            if e.kind != kind {
+                st.emitters[i] = EmitterPos { dim, x, y, z, kind }
+            }
+            return
+        }
+        i += 1u64
+    }
+    if st.emitters.len() >= MAX_EMITTERS {
+        return
+    }
+    st.emitters.push(EmitterPos { dim, x, y, z, kind })
+    st.dirty = true
+}
+
+priv fn remove_emitter_idx(mut st: LiveState, idx: u64) {
+    let last: u64 = st.emitters.len() - 1u64
+    if idx != last {
+        st.emitters[idx] = st.emitters[last]
+    }
+    let _ = try { st.emitters.pop()? } catch {
+        NotFound { .. } => EmitterPos { dim: 0i32, x: 0i32, y: 0i32, z: 0i32, kind: 0u8 },
+    }
+    st.dirty = true
+}
+
+priv fn untrack_emitter(mut st: LiveState, dim: i32, x: i32, y: i32, z: i32) -> u8 {
+    let i: u64 = 0u64
+    while i < st.emitters.len() {
+        let e: EmitterPos = st.emitters[i]
+        if e.dim == dim && e.x == x && e.y == y && e.z == z {
+            let prev: u8 = e.kind
+            remove_emitter_idx(mut st, i)
+            return prev
+        }
+        i += 1u64
+    }
+    0u8
+}
+
+priv fn spawn_bonfire_extinguish_smoke(mut rng: u64, dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldWrite } {
+    let h_cloud: u64 = mc_hash("cloud")
+    let h_smoke: u64 = mc_hash("smoke")
+    let bx: f64 = x.to_f64()
+    let by: f64 = y.to_f64()
+    let bz: f64 = z.to_f64()
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let px: f64 = bx + next_rand_f32(mut rng).to_f64()
+        let py: f64 = by + 0.4f64 + next_rand_f32(mut rng).to_f64()
+        let pz: f64 = bz + next_rand_f32(mut rng).to_f64()
+        let vx: f64 = (next_rand_f32(mut rng).to_f64() - 0.5f64) * 0.04f64
+        let vy: f64 = (next_rand_f32(mut rng).to_f64() - 0.5f64) * 0.04f64
+        let vz: f64 = (next_rand_f32(mut rng).to_f64() - 0.5f64) * 0.04f64
+        emit_one_particle(dim, h_cloud, px, py, pz, vx, vy, vz)
+        i += 1u64
+    }
+    let sx: f64 = bx + 0.25f64 + next_rand_f32(mut rng).to_f64() * 0.5f64
+    let sz: f64 = bz + 0.25f64 + next_rand_f32(mut rng).to_f64() * 0.5f64
+    emit_one_particle(dim, h_smoke, sx, by + 0.4f64, sz, 0.0f64, 0.005f64, 0.0f64)
+}
+
+priv fn animate_brazier(mut rng: u64, dim: i32, x: i32, y: i32, z: i32, is_soul: bool) needs { marrow.WorldWrite } {
+    if next_rand_u32(mut rng, 10u32) == 0u32 {
+        let vol: f32 = 0.5f32 + next_rand_f32(mut rng)
+        let pitch: f32 = next_rand_f32(mut rng) * 0.7f32 + 0.6f32
+        play_block_sound(mc_hash("block.campfire.crackle"), dim, x, y, z, vol, pitch)
+    }
+    if next_rand_u32(mut rng, 5u32) == 0u32 {
+        let px: f64 = x.to_f64() + 0.5f64
+        let py: f64 = y.to_f64() + 0.8f64
+        let pz: f64 = z.to_f64() + 0.5f64
+        if is_soul {
+            let vx: f64 = (next_rand_f32(mut rng).to_f64() - 0.5f64) * 0.1f64
+            let vy: f64 = next_rand_f32(mut rng).to_f64() * 0.2f64
+            let vz: f64 = (next_rand_f32(mut rng).to_f64() - 0.5f64) * 0.1f64
+            emit_one_particle(dim, mc_hash("soul"), px, py, pz, vx, vy, vz)
+        } else {
+            let vx: f64 = next_rand_f32(mut rng).to_f64() * 0.5f64
+            let vz: f64 = next_rand_f32(mut rng).to_f64() * 0.5f64
+            emit_one_particle(dim, mc_hash("lava"), px, py, pz, vx, 0.00005f64, vz)
+        }
+    }
+}
+
+priv fn animate_chandelier(dim: i32, x: i32, y: i32, z: i32, is_soul: bool) needs { marrow.WorldWrite } {
+    let d0: f64 = x.to_f64() + 0.5f64
+    let d1: f64 = y.to_f64() + 0.7f64
+    let d2: f64 = z.to_f64() + 0.5f64
+    let off1: f64 = 0.1875f64
+    let off2: f64 = 0.3125f64
+    let off3: f64 = 0.0625f64
+    let h_smoke: u64 = mc_hash("smoke")
+    let h_flame: u64 = if is_soul { mc_hash("soul_fire_flame") } else { mc_hash("flame") }
+    let xs: [f64; 4] = [d0 - off1, d0 - off2 - off3, d0 + off1 - off3, d0 + off2]
+    let zs: [f64; 4] = [d2 - off2, d2 + off1 - off3, d2 + off2 + off3, d2 - off1]
+    let i: u64 = 0u64
+    while i < 4u64 {
+        emit_one_particle(dim, h_smoke, xs[i], d1, zs[i], 0.0f64, 0.0f64, 0.0f64)
+        emit_one_particle(dim, h_flame, xs[i], d1, zs[i], 0.0f64, 0.0f64, 0.0f64)
+        i += 1u64
+    }
+}
+
+priv fn animate_bonfire(mut rng: u64, dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldWrite } {
+    if next_rand_u32(mut rng, 18u32) == 0u32 {
+        let vol: f32 = 1.5f32 + next_rand_f32(mut rng)
+        let pitch: f32 = next_rand_f32(mut rng) * 0.7f32 + 0.3f32
+        play_block_sound(mc_hash("block.fire.ambient"), dim, x, y, z, vol, pitch)
+    }
+    if next_rand_u32(mut rng, 10u32) == 0u32 {
+        let vol: f32 = 0.6f32 + next_rand_f32(mut rng) * 0.3f32
+        let pitch: f32 = next_rand_f32(mut rng) * 0.6f32 + 0.5f32
+        play_block_sound(mc_hash("block.campfire.crackle"), dim, x, y, z, vol, pitch)
+    }
+    let h_lsmoke: u64 = mc_hash("large_smoke")
+    let bx: f64 = x.to_f64()
+    let by: f64 = y.to_f64()
+    let bz: f64 = z.to_f64()
+    let i: u64 = 0u64
+    while i < 3u64 {
+        let px: f64 = bx + next_rand_f32(mut rng).to_f64()
+        let py: f64 = by + 1.5f64 + next_rand_f32(mut rng).to_f64() * 0.5f64
+        let pz: f64 = bz + next_rand_f32(mut rng).to_f64()
+        let vx: f64 = -0.03f64 + next_rand_f32(mut rng).to_f64() * 0.06f64
+        let vy: f64 = next_rand_f32(mut rng).to_f64() * 0.1f64
+        let vz: f64 = -0.03f64 + next_rand_f32(mut rng).to_f64() * 0.06f64
+        emit_one_particle(dim, h_lsmoke, px, py, pz, vx, vy, vz)
+        i += 1u64
+    }
+}
+
+priv fn tick_emitters(mut st: LiveState) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if st.emitters.is_empty() {
+        return
+    }
+    ensure_emitter_cache(mut st)
+    if !st.ecache.ready {
+        return
+    }
+    let pids: [u32; 32] = [0u32; 32]
+    let pn_u32: u32 = marrow.WorldRead.player_list(mut pids)
+    if pn_u32 == 0u32 {
+        return
+    }
+    let pn: u64 = if pn_u32.to_u64() > 32u64 { 32u64 } else { pn_u32.to_u64() }
+    let pdims: [i32; 32] = [0i32; 32]
+    let ppos: [marrow.Vec3d; 32] = [marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 }; 32]
+    let pi: u64 = 0u64
+    while pi < pn {
+        pdims[pi] = marrow.WorldRead.player_dim(pids[pi])
+        ppos[pi] = marrow.WorldRead.player_pos(pids[pi])
+        pi += 1u64
+    }
+    let ec: EmitterStateCache = st.ecache
+    let rng: u64 = st.rng
+    let fired: u64 = 0u64
+    let i: u64 = st.emitters.len()
+    while i > 0u64 && fired < MAX_EMITTER_FIRES_PER_TICK {
+        i -= 1u64
+        let e: EmitterPos = st.emitters[i]
+        let ex: f64 = e.x.to_f64() + 0.5f64
+        let ey: f64 = e.y.to_f64() + 0.5f64
+        let ez: f64 = e.z.to_f64() + 0.5f64
+        let near: bool = false
+        let k: u64 = 0u64
+        while k < pn {
+            if pdims[k] == e.dim {
+                let dx: f64 = ppos[k].x - ex
+                let dy: f64 = ppos[k].y - ey
+                let dz: f64 = ppos[k].z - ez
+                if dx * dx + dy * dy + dz * dz <= EMITTER_RANGE_SQ {
+                    near = true
+                    break
+                }
+            }
+            k += 1u64
+        }
+        if !near || !marrow.WorldRead.is_loaded(e.dim, e.x >> 4i32, e.z >> 4i32) {
+            continue
+        }
+        // Sample at a cadence matching vanilla `ClientLevel.animateTick` near the player.
+        if next_rand_u32(mut rng, 8u32) != 0u32 {
+            continue
+        }
+        let sid: u32 = marrow.WorldRead.get_block(e.dim, e.x, e.y, e.z)
+        if sid == marrow.BLOCK_UNLOADED {
+            continue
+        }
+        if sid != 0u32 && sid == ec.brazier_lit {
+            animate_brazier(mut rng, e.dim, e.x, e.y, e.z, false)
+            fired += 1u64
+        } else if sid != 0u32 && sid == ec.soul_brazier_lit {
+            animate_brazier(mut rng, e.dim, e.x, e.y, e.z, true)
+            fired += 1u64
+        } else if sid != 0u32 && (sid == ec.brazier_unlit || sid == ec.brazier_wl || sid == ec.soul_brazier_unlit || sid == ec.soul_brazier_wl) {
+            // Keep unlit brazier tracked so particles resume once relit.
+        } else if sid != 0u32 && sid == ec.chandelier {
+            animate_chandelier(e.dim, e.x, e.y, e.z, false)
+            fired += 1u64
+        } else if sid != 0u32 && sid == ec.soul_chandelier {
+            animate_chandelier(e.dim, e.x, e.y, e.z, true)
+            fired += 1u64
+        } else if sid != 0u32 && (sid == ec.bonfire || sid == ec.soul_bonfire) {
+            animate_bonfire(mut rng, e.dim, e.x, e.y, e.z)
+            fired += 1u64
+        } else {
+            remove_emitter_idx(mut st, i)
+        }
+    }
+    st.rng = rng
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +727,7 @@ priv fn prune_paste_guards(mut st: LiveState, now: u64) {
 }
 
 // ---------------------------------------------------------------------------
-// Inventory & `MCP1` component helpers
+// Inventory, `MCP1` component & persistence helpers
 // ---------------------------------------------------------------------------
 
 priv fn hand_slot_index(player_id: u32, hand: u8) -> u16 needs { marrow.WorldRead } {
@@ -382,6 +736,44 @@ priv fn hand_slot_index(player_id: u32, hand: u8) -> u16 needs { marrow.WorldRea
     }
     let sel: u32 = marrow.WorldRead.player_selected_slot(player_id.to_u64())
     if sel <= marrow.PLAYER_MAX_HOTBAR_SLOT { sel.to_u16() } else { 0u16 }
+}
+
+priv fn read_clipboard_for_meta(st: LiveState, mid: u32) -> Option<str> needs { marrow.WorldRead } {
+    if mid == 0u32 || mid == 0xFFFF_FFFFu32 {
+        return .None
+    }
+    if component.ComponentInternTable.lookup_patch(st.meta, mid) is .Some(patch) {
+        if read_clipboard_patch(patch) is .Some(s) {
+            return .Some(move s)
+        }
+    }
+    let buf: [u8; 512] = [0u8; 512]
+    let kh: u64 = component.component_key_hash(COMP_KEY_BLOCKSTATE_CLIP)
+    let n: i64 = marrow.WorldRead.component_read(mid, kh, mut buf)
+    if n > 0i64 && n <= 512i64 {
+        return decode_clipboard_bytes(buf[0u64..n.to_u64()])
+    }
+    .None
+}
+
+priv fn read_switched_for_meta(st: LiveState, mid: u32, is_seat: bool) -> bool needs { marrow.WorldRead } {
+    if mid == 0u32 || mid == 0xFFFF_FFFFu32 {
+        return false
+    }
+    if component.ComponentInternTable.lookup_patch(st.meta, mid) is .Some(patch) {
+        return if is_seat { read_seat_post_patch(patch) } else { read_support_down_patch(patch) }
+    }
+    let buf: [u8; 256] = [0u8; 256]
+    let kh: u64 = component.component_key_hash(COMP_KEY_MC_BLOCK_STATE)
+    let n: i64 = marrow.WorldRead.component_read(mid, kh, mut buf)
+    if n > 0i64 && n <= 256i64 {
+        let key: str = if is_seat { "post" } else { "up" }
+        let want: str = if is_seat { "true" } else { "false" }
+        if read_string_nbt_compound_prop(buf[0u64..n.to_u64()], key) is .Some(v) {
+            return v == want
+        }
+    }
+    false
 }
 
 priv fn intern_and_publish(mut st: LiveState, patch: component.ComponentPatch) -> Option<u32> needs { marrow.WorldWrite, marrow.Save } {
@@ -421,25 +813,28 @@ priv fn republish_all_meta(st: LiveState) needs { marrow.WorldWrite } {
     }
 }
 
-priv fn persist_meta(mut st: LiveState) needs { marrow.Save } {
-    let raw: Vec<u8> = encode_meta_save(st.meta)
-    if marrow.Save.save_blob(SAVE_KEY_META, raw.view_of()) {
+priv fn persist_state(mut st: LiveState) needs { marrow.Save } {
+    let mraw: Vec<u8> = encode_meta_save(st.meta)
+    let ok_m: bool = marrow.Save.save_blob(SAVE_KEY_META, mraw.view_of())
+    let eraw: Vec<u8> = encode_emitters_save(st.emitters.view_of())
+    let ok_e: bool = marrow.Save.save_blob(SAVE_KEY_EMITTERS, eraw.view_of())
+    if ok_m && ok_e {
         st.dirty = false
     }
 }
 
-priv fn load_meta_blob() -> (bool, Option<Vec<u8>>) needs { marrow.Save } {
+priv fn load_blob_checked(key: u64, max_bytes: u64) -> (bool, Option<Vec<u8>>) needs { marrow.Save } {
     let probe: [u8; 0] = []
-    let need: i64 = marrow.Save.load_blob(SAVE_KEY_META, mut probe)
+    let need: i64 = marrow.Save.load_blob(key, mut probe)
     if need <= 0i64 {
         return (false, .None)
     }
     let n: u64 = need.to_u64()
-    if n > SAVE_META_MAX_BYTES {
+    if n > max_bytes {
         return (true, .None)
     }
     let buf: Vec<u8> = Vec.filled<u8>(n, 0u8)
-    let got: i64 = marrow.Save.load_blob(SAVE_KEY_META, mut buf.view_of_mut())
+    let got: i64 = marrow.Save.load_blob(key, mut buf.view_of_mut())
     if got != need {
         return (true, .None)
     }
@@ -481,8 +876,8 @@ priv fn despawn_seat_record(rec: ActiveSeat, dismount_rider: bool) needs { marro
     if dismount_rider && rec.confirmed && !ai.EntityId.is_null(rec.rider_id) {
         let _: bool = marrow.WorldWrite.entity_dismount(rec.rider_id)
     }
-    // Prefer `transient_id` when `live_id` is not yet mirrored; never send both
-    // because the host returns `false` (`CMD_SERVER_UNHANDLED`) for the second discard.
+    // Send exactly one despawn (live_id if mirrored, else transient_id) so the host never
+    // logs `CMD_SERVER_UNHANDLED` for a duplicate discard.
     if !ai.EntityId.is_null(rec.live_id) {
         let _: bool = marrow.WorldWrite.entity_despawn(rec.live_id)
     } else if !ai.EntityId.is_null(rec.transient_id) {
@@ -514,36 +909,6 @@ priv fn cleanup_seats_for_player(mut st: LiveState, player_id: u32, dismount: bo
     }
 }
 
-priv fn cleanup_seats_at(mut st: LiveState, dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldRead, marrow.WorldWrite } {
-    let i: u64 = st.seats.len()
-    while i > 0u64 {
-        i -= 1u64
-        let rec: ActiveSeat = st.seats[i]
-        if rec.dim == dim && rec.x == x && rec.y == y && rec.z == z {
-            if ai.EntityId.is_null(rec.live_id) {
-                rec.live_id = find_live_dummy_at(dim, x, y, z)
-            }
-            despawn_seat_record(rec, true)
-            remove_seat_idx(mut st, i)
-        }
-    }
-    // Also sweep any untracked `dummy_entity` inside the seat voxel (matches upstream `SeatBlock.onRemove`).
-    let min_p: marrow.Vec3d = marrow.Vec3d { x: x.to_f64(), y: y.to_f64(), z: z.to_f64() }
-    let max_p: marrow.Vec3d = marrow.Vec3d { x: x.to_f64() + 1.0f64, y: y.to_f64() + 1.0f64, z: z.to_f64() + 1.0f64 }
-    let hits: [ai.EntityId; 16] = [ai.ENTITY_NULL; 16]
-    let n: u32 = marrow.WorldRead.entity_query_box(dim, min_p, max_p, mut hits)
-    let dummy_hash: u64 = db_hash(DUMMY_ENTITY_PATH)
-    let k: u64 = 0u64
-    while k < n.to_u64() && k < 16u64 {
-        if marrow.WorldRead.entity_get(hits[k]) is .Some(info) {
-            if info.type_hash == dummy_hash {
-                let _: bool = marrow.WorldWrite.entity_despawn(hits[k])
-            }
-        }
-        k += 1u64
-    }
-}
-
 priv fn find_live_dummy_at(dim: i32, x: i32, y: i32, z: i32) -> ai.EntityId needs { marrow.WorldRead } {
     let min_p: marrow.Vec3d = marrow.Vec3d { x: x.to_f64(), y: y.to_f64(), z: z.to_f64() }
     let max_p: marrow.Vec3d = marrow.Vec3d { x: x.to_f64() + 1.0f64, y: y.to_f64() + 1.0f64, z: z.to_f64() + 1.0f64 }
@@ -562,8 +927,34 @@ priv fn find_live_dummy_at(dim: i32, x: i32, y: i32, z: i32) -> ai.EntityId need
     ai.ENTITY_NULL
 }
 
-priv fn resolve_rider_entity_id(player_id: u32) -> ai.EntityId {
-    live_player_entity_id(player_id)
+priv fn cleanup_seats_at(mut st: LiveState, dim: i32, x: i32, y: i32, z: i32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let i: u64 = st.seats.len()
+    while i > 0u64 {
+        i -= 1u64
+        let rec: ActiveSeat = st.seats[i]
+        if rec.dim == dim && rec.x == x && rec.y == y && rec.z == z {
+            if ai.EntityId.is_null(rec.live_id) {
+                rec.live_id = find_live_dummy_at(dim, x, y, z)
+            }
+            despawn_seat_record(rec, true)
+            remove_seat_idx(mut st, i)
+        }
+    }
+    // Sweep any untracked `dummy_entity` inside the seat voxel (matches upstream `SeatBlock.onRemove`).
+    let min_p: marrow.Vec3d = marrow.Vec3d { x: x.to_f64(), y: y.to_f64(), z: z.to_f64() }
+    let max_p: marrow.Vec3d = marrow.Vec3d { x: x.to_f64() + 1.0f64, y: y.to_f64() + 1.0f64, z: z.to_f64() + 1.0f64 }
+    let hits: [ai.EntityId; 16] = [ai.ENTITY_NULL; 16]
+    let n: u32 = marrow.WorldRead.entity_query_box(dim, min_p, max_p, mut hits)
+    let dummy_hash: u64 = db_hash(DUMMY_ENTITY_PATH)
+    let k: u64 = 0u64
+    while k < n.to_u64() && k < 16u64 {
+        if marrow.WorldRead.entity_get(hits[k]) is .Some(info) {
+            if info.type_hash == dummy_hash {
+                let _: bool = marrow.WorldWrite.entity_despawn(hits[k])
+            }
+        }
+        k += 1u64
+    }
 }
 
 priv fn vehicle_has_rider(vehicle: ai.EntityId, rider: ai.EntityId, player_id: u32) -> bool needs { marrow.WorldRead } {
@@ -591,7 +982,6 @@ priv fn tick_active_seats(mut st: LiveState, now: u64) needs { marrow.WorldRead,
     while i > 0u64 {
         i -= 1u64
         let rec: ActiveSeat = st.seats[i]
-        // 1. Ensure the backing seat block still exists and has `post=false`.
         let seat_ok: bool = if !marrow.WorldRead.is_loaded(rec.dim, rec.x >> 4i32, rec.z >> 4i32) {
             false
         } else if parsed_state_at(rec.dim, rec.x, rec.y, rec.z) is .Some((_sid, ps)) {
@@ -611,14 +1001,12 @@ priv fn tick_active_seats(mut st: LiveState, now: u64) needs { marrow.WorldRead,
             remove_seat_idx(mut st, i)
             continue
         }
-        // 2. Resolve live entity ID once mirrored by the host.
         if ai.EntityId.is_null(rec.live_id) {
             let found: ai.EntityId = find_live_dummy_at(rec.dim, rec.x, rec.y, rec.z)
             if !ai.EntityId.is_null(found) {
                 rec.live_id = found
             }
         }
-        // 3. Check whether the player is alive and still riding this seat.
         let riding: bool = vehicle_has_rider(rec.live_id, rec.rider_id, rec.player_id)
             || vehicle_has_rider(rec.transient_id, rec.rider_id, rec.player_id)
         let dead: bool = false
@@ -681,7 +1069,6 @@ priv fn try_sit_on_seat(
     let .Some(def_id) = marrow.Data.find_def_id(content.TBL_ENTITY.to_u8(), db_hash(DUMMY_ENTITY_PATH)) else {
         return false
     }
-    // Release any previous seat held by this player first.
     cleanup_seats_for_player(mut st, ev.player_id, true)
     let spawn_pos: marrow.Vec3d = marrow.Vec3d {
         x: ev.x.to_f64() + 0.5f64
@@ -694,7 +1081,7 @@ priv fn try_sit_on_seat(
     if ai.EntityId.is_null(seat_eid) {
         return false
     }
-    let rider_eid: ai.EntityId = resolve_rider_entity_id(ev.player_id)
+    let rider_eid: ai.EntityId = live_player_entity_id(ev.player_id)
     if !marrow.WorldWrite.entity_mount(rider_eid, seat_eid, 0u32) {
         let _: bool = marrow.WorldWrite.entity_despawn(seat_eid)
         return false
@@ -743,15 +1130,13 @@ priv fn try_attach_lantern_to_seat(
             return false
         }
     }
-    marrow.WorldWrite.set_block(ev.dim, ev.x, ev.y, ev.z, seat_sid)
-    marrow.WorldWrite.set_block(ev.dim, ev.x, ev.y - 1i32, ev.z, lantern_sid)
+    let flags: u32 = marrow.SET_BLOCK_UPDATE_CLIENTS | marrow.SET_BLOCK_KNOWN_SHAPE
+    let _: bool = marrow.WorldWrite.set_block_flags(ev.dim, ev.x, ev.y, ev.z, seat_sid, marrow.SET_BLOCK_UPDATE_NEIGHBORS | marrow.SET_BLOCK_UPDATE_CLIENTS)
+    let _: bool = marrow.WorldWrite.set_block_flags(ev.dim, ev.x, ev.y - 1i32, ev.z, lantern_sid, flags)
     true
 }
 
 /// Applies `SupportBlock.onSupportActivation` at `(dim, x, y, z)` using an exact local `hit_y`.
-///
-/// Exposed for `SimHost` verification and ready to call from `on_block_interact` once
-/// `OP_CORE_EVENT_HIT` and sneak-right-click dispatch on `MarrowBlock` land (`DB-GAP-03`).
 pub fn apply_support_axe_at(
     dim: i32,
     x: i32,
@@ -775,15 +1160,92 @@ pub fn apply_support_axe_at(
 }
 
 // ---------------------------------------------------------------------------
-// Incremental `block_changes` sync (brazier waterlog extinguish, palisade/seat/bonfire neighbors)
+// Thatch shearing & hoe pickup (`Callbacks.shearThatch` / `pickupThatch`)
+// ---------------------------------------------------------------------------
+
+priv fn try_shear_hay_bale(st: LiveState, ev: marrow.EventContext) -> bool needs { marrow.WorldRead, marrow.WorldWrite } {
+    if ev.player_id == 0u32 || is_thatch_disabled(ev.dim, st.cfg) {
+        return false
+    }
+    if !marrow.WorldRead.player_may_interact(ev.player_id, ev.dim, ev.x, ev.y, ev.z) {
+        return false
+    }
+    let thatch_sid: u32 = match marrow.WorldRead.block_state_id("decorative_blocks:thatch[level=0]") {
+        .Some(s) => s,
+        .None => marrow.WorldRead.block_state_id("decorative_blocks:thatch") ?? 0u32,
+    }
+    if thatch_sid == 0u32 {
+        return false
+    }
+    marrow.WorldWrite.set_block(ev.dim, ev.x, ev.y, ev.z, thatch_sid)
+    play_block_sound(mc_hash("block.crop.break"), ev.dim, ev.x, ev.y, ev.z, 1.2f32, 1.0f32)
+    if (ev.flags & EV_FLAG_CREATIVE) == 0u32 {
+        let slot: u16 = hand_slot_index(ev.player_id, ev.hand)
+        let _: marrow.ItemDamageResult = marrow.WorldWrite.damage_player_item(ev.player_id, slot, 1u32)
+    }
+    true
+}
+
+priv fn try_pickup_thatch_with_hoe(ev: marrow.EventContext) -> bool needs { marrow.WorldRead, marrow.WorldWrite } {
+    if ev.player_id == 0u32 {
+        return false
+    }
+    let .Some((pos, yaw, pitch)) = marrow.WorldRead.player_pose(ev.player_id) else {
+        return false
+    }
+    let .Some(dir) = look_dir_from_yaw_pitch(yaw, pitch) else {
+        return false
+    }
+    let sneaking: bool = (ev.flags & EV_FLAG_SNEAKING) != 0u32
+    let eye_h: f32 = marrow.WorldRead.player_eye_height(ev.player_id) ?? (if sneaking { 1.27f32 } else { 1.62f32 })
+    let origin: marrow.Vec3d = marrow.Vec3d { x: pos.x, y: pos.y + eye_h.to_f64(), z: pos.z }
+    let reach: f32 = match marrow.WorldRead.entity_attr_value(live_player_entity_id(ev.player_id), mc_hash("block_interaction_range")) {
+        .Some(v) => if std.f64.is_finite(v) && v >= 1.0f64 && v <= 16.0f64 { v.to_f32() } else { DEFAULT_BLOCK_REACH },
+        .None => DEFAULT_BLOCK_REACH,
+    }
+    let flags: u32 = marrow.RAYCAST_OUTLINE | marrow.RAYCAST_FLUID_SOURCE_ONLY
+    let .Some(hit) = marrow.WorldRead.raycast_shapes(ev.dim, origin, dir, reach, flags) else {
+        return false
+    }
+    if !marrow.WorldRead.player_may_interact(ev.player_id, ev.dim, hit.x, hit.y, hit.z) {
+        return false
+    }
+    let .Some(nm) = state_name_of(hit.block_id) else { return false }
+    let .Some(ps) = parse_block_state(nm) else { return false }
+    if ps.base != "decorative_blocks:thatch" {
+        return false
+    }
+    let is_source: bool = match state_get_prop(ps, "level") {
+        .Some(lv) => lv == "0",
+        .None => true,
+    }
+    if !is_source {
+        return false
+    }
+    marrow.WorldWrite.set_block(ev.dim, hit.x, hit.y, hit.z, 0u32)
+    play_block_sound(mc_hash("block.crop.break"), ev.dim, hit.x, hit.y, hit.z, 1.2f32, 1.0f32)
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Incremental `block_changes` sync (emitter discovery, /setblock waterlog, bonfire water)
 // ---------------------------------------------------------------------------
 
 priv fn handle_block_change(mut st: LiveState, ch: marrow.BlockChange, now: u64) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let guarded: bool = is_paste_guarded(st, ch.dim, ch.x, ch.y, ch.z, now)
+    let new_emit: u8 = 0u8
+    let is_water: bool = false
     if ch.state != 0u32 && ch.state != marrow.BLOCK_UNLOADED {
+        if (block_facts_flags(ch.state) & marrow.BLOCK_FLUID_WATER) != 0u32 {
+            is_water = true
+        }
         if state_name_of(ch.state) is .Some(nm) {
             if parse_block_state(nm) is .Some(ps) {
+                if ps.base == "minecraft:water" {
+                    is_water = true
+                }
                 if classify_block_hash(content.id_hash_full(ps.base)) is .Some(kind) {
+                    new_emit = emitter_kind_of(kind)
                     match kind {
                         .Brazier => {
                             let bs: BrazierState = decode_brazier_state(ps)
@@ -809,8 +1271,23 @@ priv fn handle_block_change(mut st: LiveState, ch: marrow.BlockChange, now: u64)
             }
         }
     }
+    if new_emit != 0u8 {
+        track_emitter(mut st, ch.dim, ch.x, ch.y, ch.z, new_emit)
+    } else {
+        let prev: u8 = untrack_emitter(mut st, ch.dim, ch.x, ch.y, ch.z)
+        if is_water && (prev == EMIT_BONFIRE || prev == EMIT_SOUL_BONFIRE) {
+            play_block_sound(mc_hash("block.fire.extinguish"), ch.dim, ch.x, ch.y, ch.z, 1.2f32, 0.6f32)
+            spawn_bonfire_extinguish_smoke(mut st.rng, ch.dim, ch.x, ch.y, ch.z)
+        }
+    }
     if !guarded {
-        refresh_neighbors_around(ch.dim, ch.x, ch.y, ch.z)
+        if !is_paste_guarded(st, ch.dim, ch.x, ch.y, ch.z - 1i32, now) { refresh_palisade_at(ch.dim, ch.x, ch.y, ch.z - 1i32) }
+        if !is_paste_guarded(st, ch.dim, ch.x + 1i32, ch.y, ch.z, now) { refresh_palisade_at(ch.dim, ch.x + 1i32, ch.y, ch.z) }
+        if !is_paste_guarded(st, ch.dim, ch.x, ch.y, ch.z + 1i32, now) { refresh_palisade_at(ch.dim, ch.x, ch.y, ch.z + 1i32) }
+        if !is_paste_guarded(st, ch.dim, ch.x - 1i32, ch.y, ch.z, now) { refresh_palisade_at(ch.dim, ch.x - 1i32, ch.y, ch.z) }
+        if !is_paste_guarded(st, ch.dim, ch.x, ch.y + 1i32, ch.z, now) {
+            refresh_above_dependent_with_state(ch.dim, ch.x, ch.y, ch.z, ch.state)
+        }
     }
 }
 
@@ -847,16 +1324,17 @@ pub fn on_init() needs { marrow.Core, marrow.Save } {
     sl[0u64].cfg = load_config()
     sl[0u64].seats.clear()
     sl[0u64].pastes.clear()
+    sl[0u64].ecache = emitter_cache_empty()
     release_state(move lease)
     marrow.Core.log(.Info, "[decorativeblocks] initialized (unofficial Marrow port of Decorative Blocks 5.0.2)")
 }
 
-/// One-time mod shutdown hook (persists dirty `MCP1` table, clears session seats, drops state box).
+/// One-time mod shutdown hook (persists dirty state, clears session seats, drops state box).
 pub fn on_shutdown() needs { marrow.Core, marrow.Save } {
     if claim_state() is .Some(lease) {
         let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
         if sl[0u64].dirty {
-            persist_meta(mut sl[0u64])
+            persist_state(mut sl[0u64])
         }
         sl[0u64].seats.clear()
         sl[0u64].pastes.clear()
@@ -873,18 +1351,20 @@ pub fn on_config_reload() needs { marrow.Core, marrow.Save } {
     release_state(move lease)
 }
 
-/// Loads the persisted `MCP1` component intern table and clears session-only seat state.
+/// Loads persisted `MCP1` meta table and emitter coordinates; clears session-only seat state.
 pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
     sl[0u64].seats.clear()
     sl[0u64].pastes.clear()
+    sl[0u64].ecache = emitter_cache_empty()
     sl[0u64].last_change_seq = 0u64
     sl[0u64].cfg = load_config()
-    let (present, opt): (bool, Option<Vec<u8>>) = load_meta_blob()
-    if !present {
+
+    let (m_present, m_opt): (bool, Option<Vec<u8>>) = load_blob_checked(SAVE_KEY_META, SAVE_META_MAX_BYTES)
+    if !m_present {
         sl[0u64].meta = component.ComponentInternTable.new_blood_range()
-    } else if opt is .Some(raw) {
+    } else if m_opt is .Some(raw) {
         match decode_meta_save(raw.view_of()) {
             .Some(tbl) => {
                 sl[0u64].meta = move tbl
@@ -899,15 +1379,31 @@ pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
         marrow.Core.log(.Error, "[decorativeblocks] unreadable meta save blob; resetting meta table")
         sl[0u64].meta = component.ComponentInternTable.new_blood_range()
     }
+
+    let (e_present, e_opt): (bool, Option<Vec<u8>>) = load_blob_checked(SAVE_KEY_EMITTERS, SAVE_EMIT_MAX_BYTES)
+    if !e_present {
+        sl[0u64].emitters = Vec.new<EmitterPos>()
+    } else if e_opt is .Some(eraw) {
+        match decode_emitters_save(eraw.view_of()) {
+            .Some(list) => { sl[0u64].emitters = move list },
+            .None => {
+                marrow.Core.log(.Error, "[decorativeblocks] corrupt emitters save blob; resetting emitters")
+                sl[0u64].emitters = Vec.new<EmitterPos>()
+            },
+        }
+    } else {
+        sl[0u64].emitters = Vec.new<EmitterPos>()
+    }
+
     sl[0u64].dirty = false
     release_state(move lease)
 }
 
-/// Saves the `MCP1` component intern table under `SAVE_KEY_META`.
+/// Saves the `MCP1` component intern table and tracked emitter coordinates.
 pub fn on_world_save() needs { marrow.Core, marrow.Save } {
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-    persist_meta(mut sl[0u64])
+    persist_state(mut sl[0u64])
     release_state(move lease)
 }
 
@@ -923,37 +1419,50 @@ pub fn on_player_leave() needs { marrow.Core, marrow.WorldWrite } {
     release_state(move lease)
 }
 
-/// Per-server-tick maintenance: seat dismount cleanup and incremental `block_changes` updates.
-pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+/// Per-server-tick maintenance: seat dismount cleanup, `block_changes` sync, and ambient emitters.
+pub fn on_server_tick() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
     let now: u64 = marrow.Core.tick()
+    let was_dirty: bool = sl[0u64].dirty
     if !sl[0u64].pastes.is_empty() {
         prune_paste_guards(mut sl[0u64], now)
     }
     tick_active_seats(mut sl[0u64], now)
     drain_block_changes(mut sl[0u64], now)
+    tick_emitters(mut sl[0u64])
+    if sl[0u64].dirty && !was_dirty {
+        marrow.Save.mark_dirty()
+    }
     release_state(move lease)
 }
 
-/// Applies upstream placement rules for braziers, palisades, seats, and supports.
-pub fn on_block_place() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+/// Applies upstream placement rules for braziers, palisades, seats, supports, and tracks emitters.
+pub fn on_block_place() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let ev: marrow.EventContext = marrow.Core.event_context()
     let .Some(kind) = classify_block_hash(ev.block_hash) else { return }
     let .Some(lease) = claim_state() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+    let now: u64 = marrow.Core.tick()
     let ps_opt: Option<ParsedState> = resolve_event_parsed_state(ev)
+    let ek: u8 = emitter_kind_of(kind)
+    if ek != 0u8 {
+        track_emitter(mut sl[0u64], ev.dim, ev.x, ev.y, ev.z, ek)
+        marrow.Save.mark_dirty()
+    }
+    // Non-player placements (`/setblock`, `/fill`, `/clone`, structures, pistons) fire
+    // `MarrowBlock.onPlace` with `actor = 0` and `ItemStack.EMPTY` (`item_hash == 0`),
+    // while in singleplayer the runtime fills `player_id` from `HF_LOCAL_PLAYER_ENTITY`.
+    // Player placements via `MarrowBlockItem.place` -> `setPlacedBy` carry the placed
+    // block item (`ev.item_hash == ev.block_hash`). Preserve explicit non-player states.
+    if ev.player_id == 0u32 || ev.item_hash != ev.block_hash {
+        refresh_neighbors_around(sl[0u64], ev.dim, ev.x, ev.y, ev.z, now)
+        release_state(move lease)
+        return
+    }
     match kind {
-        .Brazier => {
-            let wl: bool = if ps_opt is .Some(ps) { decode_brazier_state(ps).waterlogged } else { false }
-            let want: BrazierState = BrazierState { lit: !wl, waterlogged: wl }
-            let _: bool = set_state_by_name(ev.dim, ev.x, ev.y, ev.z, format_brazier_state(false, want))
-        },
-        .SoulBrazier => {
-            let wl: bool = if ps_opt is .Some(ps) { decode_brazier_state(ps).waterlogged } else { false }
-            let want: BrazierState = BrazierState { lit: !wl, waterlogged: wl }
-            let _: bool = set_state_by_name(ev.dim, ev.x, ev.y, ev.z, format_brazier_state(true, want))
-        },
+        // `Brazier` / `SoulBrazier` default `lit=true` and waterlogged `lit=false` are
+        // handled natively by `MBLX_DEFAULT_LIT | MBLX_WATER_EXTINGUISHES` in `MarrowBlock`.
         .Palisade { wood } => {
             let cur: PalisadeState = if ps_opt is .Some(ps) {
                 decode_palisade_state(ps)
@@ -981,12 +1490,8 @@ pub fn on_block_place() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
             next.facing = seat_placement_facing(ev.face, cur.facing)
             next.attached = is_seat_attachable_below(ev.dim, ev.x, ev.y, ev.z)
             next.occupied = false
-            if ev.meta_id != 0u32 {
-                if component.ComponentInternTable.lookup_patch(sl[0u64].meta, ev.meta_id) is .Some(patch) {
-                    if read_seat_post_patch(patch) {
-                        next.post = true
-                    }
-                }
+            if ev.meta_id != 0u32 && read_switched_for_meta(sl[0u64], ev.meta_id, true) {
+                next.post = true
             }
             if next != cur {
                 let _: bool = set_state_by_name(ev.dim, ev.x, ev.y, ev.z, format_seat_state(wood, next))
@@ -999,12 +1504,8 @@ pub fn on_block_place() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
                 SupportState { facing: .North, up: true, horizontal: .Big, vertical: .Small, waterlogged: false }
             }
             let next: SupportState = cur
-            if ev.meta_id != 0u32 {
-                if component.ComponentInternTable.lookup_patch(sl[0u64].meta, ev.meta_id) is .Some(patch) {
-                    if read_support_down_patch(patch) {
-                        next.up = false
-                    }
-                }
+            if ev.meta_id != 0u32 && read_switched_for_meta(sl[0u64], ev.meta_id, false) {
+                next.up = false
             }
             next = normalize_support_placement(next)
             if next != cur {
@@ -1013,60 +1514,286 @@ pub fn on_block_place() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         },
         _ => {},
     }
-    refresh_neighbors_around(ev.dim, ev.x, ev.y, ev.z)
+    refresh_neighbors_around(sl[0u64], ev.dim, ev.x, ev.y, ev.z, now)
     release_state(move lease)
 }
 
-/// Cleans up seat entities and plays bonfire extinguish audio when mod blocks are broken.
-pub fn on_block_break() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+/// Extinguishes `bonfire` and `soul_bonfire` on left-click (`Callbacks.onLeftClick`, `levelEvent(1009)`).
+pub fn on_block_attack() needs { marrow.Core, marrow.WorldWrite, marrow.Save } {
+    let ev: marrow.EventContext = marrow.Core.event_context()
+    let .Some(kind) = classify_block_hash(ev.block_hash) else { return }
+    if kind != .Bonfire && kind != .SoulBonfire {
+        return
+    }
+    let _: bool = marrow.WorldWrite.level_event(ev.dim, marrow.LEVEL_EVENT_EXTINGUISH_FIRE, ev.x, ev.y, ev.z, 0u32)
+    marrow.WorldWrite.set_block(ev.dim, ev.x, ev.y, ev.z, 0u32)
+    if claim_state() is .Some(lease) {
+        let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+        if untrack_emitter(mut sl[0u64], ev.dim, ev.x, ev.y, ev.z) != 0u8 {
+            marrow.Save.mark_dirty()
+        }
+        release_state(move lease)
+    }
+    marrow.Core.cancel_event()
+}
+
+/// Cleans up seat entities, untracks emitters, and extinguishes bonfires when mod blocks are broken.
+pub fn on_block_break() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let ev: marrow.EventContext = marrow.Core.event_context()
     let .Some(kind) = classify_block_hash(ev.block_hash) else { return }
     let committed: bool = (ev.flags & EV_FLAG_COMMITTED) != 0u32
+    let .Some(lease) = claim_state() else { return }
+    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
     match kind {
         .Seat { .. } => {
-            let .Some(lease) = claim_state() else { return }
-            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
             cleanup_seats_at(mut sl[0u64], ev.dim, ev.x, ev.y, ev.z)
-            release_state(move lease)
         },
         .Bonfire => {
             marrow.Core.suppress_vanilla_drops()
             if !committed {
-                play_block_sound(mc_hash("block.fire.extinguish"), ev.dim, ev.x, ev.y, ev.z, 1.0f32, 1.0f32)
+                let _: bool = marrow.WorldWrite.level_event(ev.dim, marrow.LEVEL_EVENT_EXTINGUISH_FIRE, ev.x, ev.y, ev.z, 0u32)
             }
         },
         .SoulBonfire => {
             marrow.Core.suppress_vanilla_drops()
             if !committed {
-                play_block_sound(mc_hash("block.fire.extinguish"), ev.dim, ev.x, ev.y, ev.z, 1.0f32, 1.0f32)
+                let _: bool = marrow.WorldWrite.level_event(ev.dim, marrow.LEVEL_EVENT_EXTINGUISH_FIRE, ev.x, ev.y, ev.z, 0u32)
             }
         },
         _ => {},
     }
+    if is_emitter_kind(kind) && untrack_emitter(mut sl[0u64], ev.dim, ev.x, ev.y, ev.z) != 0u8 {
+        marrow.Save.mark_dirty()
+    }
     if committed {
-        refresh_neighbors_around(ev.dim, ev.x, ev.y, ev.z)
+        refresh_neighbors_around(sl[0u64], ev.dim, ev.x, ev.y, ev.z, marrow.Core.tick())
+    }
+    release_state(move lease)
+}
+
+/// Handles extended `.BlockEvent` dispatches (`entityInside`, `stepOn`, `neighborChanged`, `randomTick`).
+pub fn on_block_event() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
+    let .Some(bev) = marrow.WorldWrite.block_event() else { return }
+    let .Some(kind) = classify_block_hash(bev.block_hash) else { return }
+
+    if bev.kind == marrow.BEV_ENTITY_INSIDE || bev.kind == marrow.BEV_STEP_ON {
+        handle_block_entity_contact(bev, kind)
+        return
+    }
+    if bev.kind == marrow.BEV_NEIGHBOR_CHANGED {
+        let .Some(lease) = claim_state() else { return }
+        let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+        let now: u64 = marrow.Core.tick()
+        let guarded: bool = is_paste_guarded(sl[0u64], bev.dim, bev.x, bev.y, bev.z, now)
+        release_state(move lease)
+        if guarded {
+            return
+        }
+        match kind {
+            .Palisade { .. } => refresh_palisade_at(bev.dim, bev.x, bev.y, bev.z),
+            // Only promote `attached: false -> true` synchronously during `BEV_NEIGHBOR_CHANGED`;
+            // detachment uses the authoritative `ch.state` in `handle_block_change` so a newly
+            // placed hanging lantern below is never popped by a pre-ingest chunk mirror read.
+            .Seat { .. } => refresh_seat_attached_at(bev.dim, bev.x, bev.y, bev.z, false),
+            .Bonfire => {
+                let below: u32 = marrow.WorldRead.get_block(bev.dim, bev.x, bev.y - 1i32, bev.z)
+                if !state_face_sturdy(below, content.FACE_UP) {
+                    marrow.WorldWrite.set_block(bev.dim, bev.x, bev.y, bev.z, 0u32)
+                }
+            },
+            .SoulBonfire => {
+                let below: u32 = marrow.WorldRead.get_block(bev.dim, bev.x, bev.y - 1i32, bev.z)
+                if !state_face_sturdy(below, content.FACE_UP) {
+                    marrow.WorldWrite.set_block(bev.dim, bev.x, bev.y, bev.z, 0u32)
+                }
+            },
+            _ => {},
+        }
+        return
+    }
+    if bev.kind == marrow.BEV_RANDOM_TICK {
+        let ek: u8 = emitter_kind_of(kind)
+        if ek != 0u8 {
+            if claim_state() is .Some(lease) {
+                let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+                let was: bool = sl[0u64].dirty
+                track_emitter(mut sl[0u64], bev.dim, bev.x, bev.y, bev.z, ek)
+                if sl[0u64].dirty && !was {
+                    marrow.Save.mark_dirty()
+                }
+                release_state(move lease)
+            }
+        }
     }
 }
 
-/// Handles right-click interactions on braziers, bar panels, seats, and supports.
+priv fn handle_block_entity_contact(bev: marrow.BlockHookEvent, kind: DbBlockKind) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    if bev.entity_id == 0u64 {
+        return
+    }
+    let eid: ai.EntityId = ai.EntityId { bits: bev.entity_id }
+    match kind {
+        .Thatch => {
+            if (bev.flags & marrow.BEV_FLAG_PLAYER) == 0u32 {
+                return
+            }
+            let pid: u32 = (bev.entity_id & 0xFFFF_FFFFu64).to_u32()
+            let speed_sq: f64 = if marrow.WorldRead.player_vitals(pid) is .Some(vit) {
+                vit.vx * vit.vx + vit.vy * vit.vy + vit.vz * vit.vz
+            } else if marrow.WorldRead.entity_get(eid) is .Some(info) {
+                info.vel.x * info.vel.x + info.vel.y * info.vel.y + info.vel.z * info.vel.z
+            } else {
+                0.0f64
+            }
+            if speed_sq > 0.01f64 {
+                let play: bool = false
+                if claim_state() is .Some(lease) {
+                    let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+                    play = next_rand_f32(mut sl[0u64].rng) < 0.1f32
+                    release_state(move lease)
+                }
+                if play {
+                    play_block_sound(mc_hash("block.grass.hit"), bev.dim, bev.x, bev.y, bev.z, 0.8f32, 1.5f32)
+                }
+            }
+        },
+        .Brazier => handle_brazier_burn(bev, eid),
+        .SoulBrazier => handle_brazier_burn(bev, eid),
+        .Bonfire => handle_bonfire_burn(bev, eid),
+        .SoulBonfire => handle_bonfire_burn(bev, eid),
+        _ => {},
+    }
+}
+
+priv fn can_burn_entity(flags: u32) -> bool {
+    (flags & marrow.BEV_FLAG_LIVING) != 0u32
+        && (flags & marrow.BEV_FLAG_FIRE_IMMUNE) == 0u32
+        && (flags & marrow.BEV_FLAG_FROST_WALKER) == 0u32
+}
+
+priv fn handle_brazier_burn(bev: marrow.BlockHookEvent, eid: ai.EntityId) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if !can_burn_entity(bev.flags) {
+        return
+    }
+    let lit: bool = match state_name_of(bev.state) {
+        .Some(nm) => match parse_block_state(nm) {
+            .Some(ps) => decode_brazier_state(ps).lit,
+            .None => false,
+        },
+        .None => false,
+    }
+    if !lit {
+        return
+    }
+    if bev.kind == marrow.BEV_ENTITY_INSIDE {
+        let min_y: f64 = bev.y.to_f64() + BRAZIER_BURN_MIN_Y
+        let ey_opt: Option<f64> = if (bev.flags & marrow.BEV_FLAG_PLAYER) != 0u32 {
+            let pid: u32 = (bev.entity_id & 0xFFFF_FFFFu64).to_u32()
+            .Some(marrow.WorldRead.player_pos(pid).y)
+        } else if marrow.WorldRead.entity_get(eid) is .Some(info) {
+            .Some(info.pos.y)
+        } else {
+            .None
+        }
+        if ey_opt is .Some(ey) {
+            if ey < min_y {
+                return
+            }
+        } else {
+            return
+        }
+    }
+    let _: marrow.DamageEvent = marrow.WorldWrite.apply_damage(eid, mc_hash("in_fire"), 1.0f32, ai.ENTITY_NULL)
+}
+
+priv fn handle_bonfire_burn(bev: marrow.BlockHookEvent, eid: ai.EntityId) needs { marrow.WorldWrite } {
+    if !can_burn_entity(bev.flags) {
+        return
+    }
+    let _: marrow.DamageEvent = marrow.WorldWrite.apply_damage(eid, mc_hash("in_fire"), 1.0f32, ai.ENTITY_NULL)
+    let _: bool = marrow.WorldWrite.entity_set_fire(eid, BONFIRE_IGNITE_TICKS)
+}
+
+/// Converts `minecraft:fire` / `minecraft:soul_fire` into `bonfire` / `soul_bonfire` when a
+/// `#decorative_blocks:bonfire_activators` `ItemEntity` takes `minecraft:in_fire` damage (`ItemEntityMixin`).
+pub fn on_combat_damage() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
+    let ci: marrow.CombatEventInfo = marrow.Core.combat_info()
+    let ev: marrow.EventContext = marrow.Core.event_context()
+    let flags: u32 = ci.flags | ev.flags
+    if (flags & marrow.COMBAT_FLAG_ITEM_ENTITY) == 0u32 {
+        return
+    }
+    let dt_hash: u64 = if ci.weapon_hash != 0u64 { ci.weapon_hash } else { ev.block_hash }
+    if dt_hash != mc_hash("in_fire") {
+        return
+    }
+    if !is_bonfire_activator(ev.item_hash) {
+        return
+    }
+    let .Some((_sid, ps)) = parsed_state_at(ev.dim, ev.x, ev.y, ev.z) else { return }
+    let target_name: str = if ps.base == "minecraft:fire" {
+        "decorative_blocks:bonfire"
+    } else if ps.base == "minecraft:soul_fire" {
+        "decorative_blocks:soul_bonfire"
+    } else {
+        return
+    }
+    let ek: u8 = if ps.base == "minecraft:soul_fire" { EMIT_SOUL_BONFIRE } else { EMIT_BONFIRE }
+    let .Some(bon_sid) = marrow.WorldRead.block_state_id(target_name) else { return }
+    if ci.target_id != 0u64 {
+        let victim: ai.EntityId = ai.EntityId { bits: ci.target_id }
+        let _: bool = marrow.WorldWrite.entity_despawn(victim)
+    }
+    marrow.WorldWrite.set_block(ev.dim, ev.x, ev.y, ev.z, bon_sid)
+    play_block_sound(mc_hash("item.firecharge.use"), ev.dim, ev.x, ev.y, ev.z, 1.0f32, 0.7f32)
+    if claim_state() is .Some(lease) {
+        let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+        track_emitter(mut sl[0u64], ev.dim, ev.x, ev.y, ev.z, ek)
+        marrow.Save.mark_dirty()
+        release_state(move lease)
+    }
+    marrow.Core.cancel_event()
+}
+
+/// Handles right-click interactions on hay bales (thatch), braziers, bar panels, seats, and supports.
 pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let ev: marrow.EventContext = marrow.Core.event_context()
     // Let `on_item_action` handle `blockstate_copy_item` on every block.
     if ev.item_hash == db_hash(BLOCKSTATE_COPY_ITEM_PATH) {
         return
     }
+    // Upstream `Callbacks.onRightClickBlock`: shear `minecraft:hay_block` -> `decorative_blocks:thatch`.
+    if ev.block_hash == mc_hash("hay_block") {
+        if is_shears_item(ev.item_hash) {
+            let .Some(lease) = claim_state() else { return }
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            let ok: bool = try_shear_hay_bale(sl[0u64], ev)
+            release_state(move lease)
+            if ok {
+                marrow.Core.cancel_event()
+            }
+        }
+        return
+    }
     let .Some(kind) = classify_block_hash(ev.block_hash) else { return }
     let .Some(ps) = resolve_event_parsed_state(ev) else { return }
     match kind {
         .Brazier => {
-            handle_brazier_interact(ev, false, decode_brazier_state(ps))
+            if (ev.flags & EV_FLAG_SNEAKING) == 0u32 {
+                handle_brazier_interact(ev, false, decode_brazier_state(ps))
+            }
         },
         .SoulBrazier => {
-            handle_brazier_interact(ev, true, decode_brazier_state(ps))
+            if (ev.flags & EV_FLAG_SNEAKING) == 0u32 {
+                handle_brazier_interact(ev, true, decode_brazier_state(ps))
+            }
         },
         .BarPanel => {
             // Upstream `BarPanelBlock` overrides `use()` so players can open/close it by hand
             // while still using `BlockSetType.IRON` trapdoor sounds and redstone control.
+            if (ev.flags & EV_FLAG_SNEAKING) != 0u32 && ev.item_hash != 0u64 {
+                return
+            }
             let open_now: bool = state_get_bool(ps, "open", false)
             let next_open: bool = !open_now
             let out: ParsedState = ps
@@ -1092,24 +1819,26 @@ pub fn on_block_interact() needs { marrow.Core, marrow.WorldRead, marrow.WorldWr
                 if ok {
                     marrow.Core.cancel_event()
                 }
-            } else if ev.face == content.FACE_DOWN && ev.item_hash != 0u64 {
+            } else if ev.face == content.FACE_DOWN && ev.item_hash != 0u64 && (ev.flags & EV_FLAG_SNEAKING) == 0u32 {
                 if try_attach_lantern_to_seat(ev, wood, ss) {
                     marrow.Core.cancel_event()
                 }
             }
         },
         .Support { wood } => {
-            // When one face is already hidden, `SupportBlock.onSupportActivation` does not depend
-            // on `hit.getLocation().y`. Full two-arm selection and sneak+axe hiding wait on
-            // `OP_CORE_EVENT_HIT` and sneak-use dispatch on `MarrowBlock` (`DB-GAP-03`).
             if is_axe_item(ev.item_hash) {
                 let cur: SupportState = decode_support_state(ps)
-                if cur.horizontal == .Hidden || cur.vertical == .Hidden {
-                    let sneaking: bool = (ev.flags & EV_FLAG_SNEAKING) != 0u32
-                    let next: SupportState = apply_support_activation(cur, 0.5f64, sneaking)
-                    if next != cur && set_state_by_name(ev.dim, ev.x, ev.y, ev.z, format_support_state(wood, next)) {
-                        marrow.Core.cancel_event()
-                    }
+                let hit_y: f64 = if cur.horizontal == .Hidden || cur.vertical == .Hidden {
+                    0.5f64
+                } else if marrow.Core.event_hit() is .Some(h) && h.valid != 0u8 && std.f32.is_finite(h.hit_y) {
+                    h.hit_y.to_f64()
+                } else {
+                    return
+                }
+                let sneaking: bool = (ev.flags & EV_FLAG_SNEAKING) != 0u32
+                let next: SupportState = apply_support_activation(cur, hit_y, sneaking)
+                if next != cur && set_state_by_name(ev.dim, ev.x, ev.y, ev.z, format_support_state(wood, next)) {
+                    marrow.Core.cancel_event()
                 }
             }
         },
@@ -1141,7 +1870,12 @@ priv fn handle_brazier_interact(
                 if claim_state() is .Some(lease) {
                     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
                     pitch = next_rand_f32(mut sl[0u64].rng) * 0.4f32 + 0.8f32
+                    track_emitter(mut sl[0u64], ev.dim, ev.x, ev.y, ev.z, if is_soul { EMIT_SOUL_BRAZIER } else { EMIT_BRAZIER })
                     release_state(move lease)
+                }
+                if is_fas && (ev.flags & EV_FLAG_CREATIVE) == 0u32 && ev.player_id != 0u32 {
+                    let slot: u16 = hand_slot_index(ev.player_id, ev.hand)
+                    let _: marrow.ItemDamageResult = marrow.WorldWrite.damage_player_item(ev.player_id, slot, 1u32)
                 }
                 let snd: u64 = if is_fc { mc_hash("item.firecharge.use") } else { mc_hash("item.flintandsteel.use") }
                 play_block_sound(snd, ev.dim, ev.x, ev.y, ev.z, 1.0f32, pitch)
@@ -1151,10 +1885,10 @@ priv fn handle_brazier_interact(
     }
 }
 
-/// Handles `blockstate_copy_item` (`useOn`) and `SwitchableBlockItem` in-air sneak-use (`SeatItem`/`SupportItem`).
-pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+/// Handles `blockstate_copy_item` (`useOn`), `SwitchableBlockItem` in-air sneak-use, and hoe thatch pickup.
+pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let ev: marrow.EventContext = marrow.Core.event_context()
-    if ev.player_id == 0u32 || (ev.flags & marrow.EV_FLAG_ENTITY_INTERACT) != 0u32 {
+    if ev.player_id == 0u32 || (ev.flags & ITEM_ACTION_IGNORE_MASK) != 0u32 {
         return
     }
     let sneaking: bool = (ev.flags & EV_FLAG_SNEAKING) != 0u32
@@ -1174,9 +1908,20 @@ pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite
         return
     }
 
+    if !in_air {
+        return
+    }
+
+    // `Callbacks.onUseItem`: right-click in air with `#minecraft:hoes` clears source `thatch`.
+    if is_hoe_item(ev.item_hash) {
+        if try_pickup_thatch_with_hoe(ev) {
+            marrow.Core.cancel_event()
+        }
+        return
+    }
+
     // `SwitchableBlockItem.use`: sneak right-click in air cycles `post` (seat) or `up` (support).
-    // Fires live once `MarrowBlockItem.use` overrides `Item.use` (`DB-GAP-03` / `FD-GAP-03`).
-    if in_air && sneaking {
+    if sneaking {
         if classify_block_hash(ev.item_hash) is .Some(kind) {
             let is_seat: bool = kind is .Seat { .. }
             let is_support: bool = kind is .Support { .. }
@@ -1216,17 +1961,12 @@ priv fn handle_blockstate_copy_use_on(
         return marrow.WorldWrite.set_player_slot(ev.player_id, slot, next_sh)
     }
     let mid: u32 = if ev.meta_id != 0u32 { ev.meta_id } else { stack_meta_id(sh) }
-    if mid == 0u32 {
-        return false
-    }
-    let .Some(patch) = component.ComponentInternTable.lookup_patch(st.meta, mid) else { return false }
-    let .Some(clip_name) = read_clipboard_patch(patch) else { return false }
+    let .Some(clip_name) = read_clipboard_for_meta(st, mid) else { return false }
     let .Some(pasted_name) = paste_blockstate(existing_name, clip_name) else { return false }
-    if !set_state_by_name(ev.dim, ev.x, ev.y, ev.z, pasted_name) {
-        return false
-    }
+    // Record guard before writing so synchronous `BEV_NEIGHBOR_CHANGED` and `block_changes` preserve the paste.
     record_paste_guard(mut st, ev.dim, ev.x, ev.y, ev.z, marrow.Core.tick())
-    true
+    let flags: u32 = marrow.SET_BLOCK_UPDATE_CLIENTS | marrow.SET_BLOCK_KNOWN_SHAPE
+    set_state_by_name_flags(ev.dim, ev.x, ev.y, ev.z, pasted_name, flags)
 }
 
 priv fn handle_switchable_item_use(
@@ -1240,13 +1980,7 @@ priv fn handle_switchable_item_use(
         return false
     }
     let cur_mid: u32 = if ev.meta_id != 0u32 { ev.meta_id } else { stack_meta_id(sh) }
-    let currently_switched: bool = if cur_mid == 0u32 {
-        false
-    } else if component.ComponentInternTable.lookup_patch(st.meta, cur_mid) is .Some(p) {
-        if is_seat { read_seat_post_patch(p) } else { read_support_down_patch(p) }
-    } else {
-        false
-    }
+    let currently_switched: bool = read_switched_for_meta(st, cur_mid, is_seat)
     let next_mid: u32 = if currently_switched {
         0u32
     } else {
@@ -1261,4 +1995,88 @@ priv fn handle_switchable_item_use(
     }
     let next_sh: marrow.StackHandle = make_slot_stack(ev.item_hash, sh.amount, next_mid)
     marrow.WorldWrite.set_player_slot(ev.player_id, slot, next_sh)
+}
+
+// ---------------------------------------------------------------------------
+// Client Shift-held hover tooltips (`SeatItem`, `SupportItem`, `BlockstateCopyItem`)
+// ---------------------------------------------------------------------------
+
+priv fn localize_or(key: str, fallback: str) -> str needs { marrow.Assets } {
+    let buf: [u8; 256] = [0u8; 256]
+    let n: u32 = marrow.Assets.localize(prim.id_hash_full(key), mut buf)
+    if n > 0u32 && n <= 256u32 {
+        let s_opt: Option<str> = try { .Some(std.text.from_utf8_slice(buf[0u64..n.to_u64()])?) } catch {
+            std.Malformed { .. } => .None,
+        }
+        if s_opt is .Some(s) && !s.is_empty() {
+            return s
+        }
+    }
+    fallback.clone()
+}
+
+priv fn add_tt_key(key: str) needs { marrow.Ui } {
+    let _: bool = marrow.Ui.tooltip_add_line(
+        key,
+        0u32,
+        marrow.TOOLTIP_STYLE_TRANSLATABLE | marrow.TOOLTIP_STYLE_AFTER_TITLE,
+    )
+}
+
+/// Appends upstream Shift-held hover tooltips for seats, supports, and `blockstate_copy_item`.
+pub fn on_item_tooltip() needs { marrow.Core, marrow.Ui, marrow.WorldRead, marrow.Assets } {
+    let .Some(ctx) = marrow.Ui.tooltip_context() else { return }
+    if ctx.kind != marrow.TOOLTIP_KIND_LINES {
+        return
+    }
+    if (ctx.flags & marrow.TOOLTIP_FLAG_HIDE_TOOLTIP) != 0u32 {
+        return
+    }
+    if (ctx.flags & marrow.TOOLTIP_FLAG_SHIFT) == 0u32 {
+        return
+    }
+    if ctx.item_hash == db_hash(BLOCKSTATE_COPY_ITEM_PATH) {
+        add_tt_key("wiki.decorative_blocks.copy1")
+        let copied_label: str = "none"
+        if ctx.meta_id != 0u32 && ctx.meta_id != 0xFFFF_FFFFu32 {
+            let clip_opt: Option<str> = if marrow.state_try_claim<std.Box<LiveState>>() is .Ready { lease } {
+                let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+                let r: Option<str> = read_clipboard_for_meta(sl[0u64], ctx.meta_id)
+                release_state(move lease)
+                r
+            } else {
+                let buf: [u8; 512] = [0u8; 512]
+                let n: i64 = marrow.WorldRead.component_read(ctx.meta_id, component.component_key_hash(COMP_KEY_BLOCKSTATE_CLIP), mut buf)
+                if n > 0i64 && n <= 512i64 { decode_clipboard_bytes(buf[0u64..n.to_u64()]) } else { .None }
+            }
+            if clip_opt is .Some(clip) {
+                if parse_block_state(clip) is .Some(ps) {
+                    let dk: str = block_description_key(ps.base)
+                    copied_label = localize_or(dk, ps.base)
+                }
+            }
+        }
+        let tmpl: str = localize_or("wiki.decorative_blocks.copy2", "§3Copied: %s")
+        let line: str = tmpl.replace("%s", copied_label)
+        let _: bool = marrow.Ui.tooltip_add_line(line, 0u32, marrow.TOOLTIP_STYLE_AFTER_TITLE)
+        return
+    }
+    if classify_block_hash(ctx.item_hash) is .Some(kind) {
+        match kind {
+            .Seat { .. } => {
+                add_tt_key("wiki.decorative_blocks.seat")
+            },
+            .Support { .. } => {
+                add_tt_key("wiki.decorative_blocks.support.condition1")
+                add_tt_key("wiki.decorative_blocks.support.behavior1")
+                let _: bool = marrow.Ui.tooltip_add_line("", 0u32, marrow.TOOLTIP_STYLE_AFTER_TITLE)
+                add_tt_key("wiki.decorative_blocks.support.condition2")
+                add_tt_key("wiki.decorative_blocks.support.behavior2")
+                let _: bool = marrow.Ui.tooltip_add_line("", 0u32, marrow.TOOLTIP_STYLE_AFTER_TITLE)
+                add_tt_key("wiki.decorative_blocks.support.condition3")
+                add_tt_key("wiki.decorative_blocks.support.behavior3")
+            },
+            _ => {},
+        }
+    }
 }

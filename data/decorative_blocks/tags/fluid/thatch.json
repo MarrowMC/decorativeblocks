@@ -1,9 +1,6 @@
 {
   "replace": false,
   "values": [
-    {
-      "id": "decorative_blocks:thatch",
-      "required": false
-    }
+    "decorative_blocks:thatch"
   ]
 }
