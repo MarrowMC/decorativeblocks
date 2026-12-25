@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "group": "decorative_blocks",
+  "key": {
+    "#": "decorative_blocks:rocky_dirt"
+  },
+  "pattern": [
+    "#"
+  ],
+  "result": {
+    "id": "minecraft:dirt",
+    "count": 4
+  }
+}

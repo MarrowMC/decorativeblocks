@@ -1,0 +1,25 @@
+// Unofficial Marrow port of lilypuree/Decorative-Blocks (MIT).
+// Not made by, endorsed by, or affiliated with the upstream authors.
+Mod {
+    id: "decorativeblocks"
+    name: "Decorative Blocks (Unofficial Marrow Port)"
+    version: "0.0.1"
+    side: .Both
+    sdk: "^0.3.6"
+    mc: ["26.4.1"]
+    caps: [.WorldRead, .WorldWrite, .Save]
+    hooks: [
+        .Init,
+        .Shutdown,
+        .ServerTick,
+        .PlayerLeave,
+        .BlockPlace,
+        .BlockBreak,
+        .BlockInteract,
+        .ItemAction,
+        .WorldLoad,
+        .WorldSave,
+        .ConfigReload,
+    ]
+    deps: []
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "group": "decorative_seats",
+  "key": {
+    "x": "minecraft:warped_slab",
+    "y": "minecraft:warped_fence"
+  },
+  "pattern": [
+    "x  ",
+    "y  "
+  ],
+  "result": {
+    "id": "decorative_blocks:warped_seat",
+    "count": 6
+  }
+}

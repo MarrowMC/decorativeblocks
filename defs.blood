@@ -1,0 +1,536 @@
+namespace decorativeblocks
+
+// Declarative `MCNT` content registration harvested by `marrow fuse --compile`
+// via `register_content(mut pack: content.ContentPackBuilder)`.
+//
+// Registers:
+// - 10 `TBL_STATE_PROP` custom properties (`north`, `east`, `south`, `west`,
+//   `occupied`, `attached`, `post`, `up`, `horizontal`, `vertical`)
+// - 54 blocks (11 standalone + 10 beams + 11 palisades + 11 seats + 11 supports)
+//   with exact `MSH2` outline/collision/raycast shapes, `MBLB` bases, and `MapColor`s.
+//   (`decorative_blocks:thatch` `LiquidBlock` is NOT registered as a fake solid block;
+//   it awaits `DB-GAP-01` custom `FlowingFluid` + `LiquidBlock` host wiring.)
+// - 1 `TBL_FLUID` entry (`decorative_blocks:thatch`, declarative metadata for `DB-GAP-01`)
+// - 53 items (52 block items in `decorative_blocks:general` linked by `id_hash`,
+//   plus `blockstate_copy_item` hidden from creative tabs matching upstream)
+// - 1 entity (`decorative_blocks:dummy_entity`, non-saveable rideable seat anchor)
+// - 1 creative tab (`decorative_blocks:general`, icon `decorative_blocks:brazier`)
+
+priv fn mk_block_def(
+    hardness: f32,
+    blast_res: f32,
+    light_level: u8,
+    tool_kind_mask: u16,
+    render_layer: u8,
+    flags: u32,
+    state_bits: u16,
+    map_color: u32,
+    ordinal: u32,
+) -> content.BlockDef {
+    content.BlockDef {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        hardness
+        blast_res
+        light_level
+        min_tool_tier: 0u8
+        tool_kind_mask
+        render_layer
+        flags
+        state_bits
+        model_id: ordinal
+        loot_table_id: 0u32
+        map_color
+    }
+}
+
+priv fn mk_block_item_def(ordinal: u32, flags: u32) -> content.ItemDef {
+    content.ItemDef {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        max_stack: 64u16
+        durability: 0u32
+        rarity: content.RARITY_COMMON
+        category: content.ITEM_BLOCK_ITEM
+        attack_dmg: 0.0f32
+        attack_speed: 0.0f32
+        mining_speed: 1.0f32
+        harvest_tier: 0u8
+        enchantability: 0u16
+        armor_slot: content.ARMOR_NONE
+        armor_pts: 0.0f32
+        toughness: 0.0f32
+        knockback_res: 0.0f32
+        energy_cap: 0u64
+        nutrition: 0u16
+        saturation: 0.0f32
+        flags
+        block_id: ordinal
+        model_id: ordinal
+        tab_id: content.CREATIVE_TAB_UNASSIGNED
+    }
+}
+
+priv fn mk_bool_prop(default_true: bool) -> content.StatePropSpec {
+    content.StatePropSpec {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        values_off: 0u32
+        values_len: 0u32
+        kind: content.PROP_BOOL
+        bit_width: 1u8
+        value_count: 2u16
+        min_val: 0i16
+        default_val: if default_true { 1u16 } else { 0u16 }
+    }
+}
+
+priv fn mk_support_shape_prop(default_idx: u16) -> content.StatePropSpec {
+    content.StatePropSpec {
+        id_hash: 0u64
+        name_off: 0u32
+        name_len: 0u32
+        values_off: 0u32
+        values_len: 0u32
+        kind: content.PROP_ENUM
+        bit_width: 2u8
+        value_count: 3u16
+        min_val: 0i16
+        default_val: default_idx
+    }
+}
+
+priv fn mk_bounds(x0: u8, y0: u8, z0: u8, x1: u8, y1: u8, z1: u8) -> content.BlockShapeBox {
+    content.BlockShapeBox {
+        min_x: x0
+        min_y: y0
+        min_z: z0
+        max_x: x1
+        max_y: y1
+        max_z: z1
+    }
+}
+
+priv fn set_all_channels(
+    mut pack: content.ContentPackBuilder,
+    path: str,
+    state_key: u16,
+    boxes: [content.QuarterBox],
+) {
+    let _: bool = pack.set_block_shape_msh2(DB_NS, path, state_key, boxes)
+    let _: bool = pack.set_block_shape_msh2_channel(DB_NS, path, state_key, content.MSH2_CH_COLLISION, boxes)
+    let _: bool = pack.set_block_shape_msh2_channel(DB_NS, path, state_key, content.MSH2_CH_RAYCAST, boxes)
+}
+
+priv fn set_split_channels(
+    mut pack: content.ContentPackBuilder,
+    path: str,
+    state_key: u16,
+    outline: [content.QuarterBox],
+    collision: [content.QuarterBox],
+) {
+    let _: bool = pack.set_block_shape_msh2(DB_NS, path, state_key, outline)
+    let _: bool = pack.set_block_shape_msh2_channel(DB_NS, path, state_key, content.MSH2_CH_COLLISION, collision)
+    let _: bool = pack.set_block_shape_msh2_channel(DB_NS, path, state_key, content.MSH2_CH_RAYCAST, outline)
+}
+
+priv fn register_state_props(mut pack: content.ContentPackBuilder) {
+    pack.add_state_prop(DB_NS, "north", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "east", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "south", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "west", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "occupied", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "attached", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "post", "", mk_bool_prop(false))
+    pack.add_state_prop(DB_NS, "up", "", mk_bool_prop(true))
+    pack.add_state_prop(DB_NS, "horizontal", "big,small,hidden", mk_support_shape_prop(0u16))
+    pack.add_state_prop(DB_NS, "vertical", "big,small,hidden", mk_support_shape_prop(1u16))
+}
+
+priv fn register_palisade_shapes(mut pack: content.ContentPackBuilder, path: str) {
+    let zero: content.QuarterBox = content.QuarterBox.full_cube()
+    let out_buf: [content.QuarterBox; 5] = [zero; 5]
+    let col_buf: [content.QuarterBox; 5] = [zero; 5]
+    let def_on: u64 = fill_palisade_boxes(false, false, false, false, 16i16, mut out_buf)
+    let def_cn: u64 = fill_palisade_boxes(false, false, false, false, 24i16, mut col_buf)
+    set_split_channels(mut pack, path, content.MSH2_STATE_DEFAULT, out_buf[0u64..def_on], col_buf[0u64..def_cn])
+    let mask: u16 = 0u16
+    while mask < 16u16 {
+        let n: bool = (mask & 1u16) != 0u16
+        let e: bool = (mask & 2u16) != 0u16
+        let s: bool = (mask & 4u16) != 0u16
+        let w: bool = (mask & 8u16) != 0u16
+        let on: u64 = fill_palisade_boxes(n, e, s, w, 16i16, mut out_buf)
+        let cn: u64 = fill_palisade_boxes(n, e, s, w, 24i16, mut col_buf)
+        let key: u16 = palisade_state_key(n, e, s, w)
+        set_split_channels(mut pack, path, key, out_buf[0u64..on], col_buf[0u64..cn])
+        mask += 1u16
+    }
+}
+
+priv fn register_seat_shapes(mut pack: content.ContentPackBuilder, path: str) {
+    let zero: content.QuarterBox = content.QuarterBox.full_cube()
+    let buf: [content.QuarterBox; 3] = [zero; 3]
+    let dn: u64 = fill_seat_boxes(.North, false, false, mut buf)
+    set_all_channels(mut pack, path, content.MSH2_STATE_DEFAULT, buf[0u64..dn])
+    let facings: [Facing; 4] = all_facings()
+    let fi: u64 = 0u64
+    while fi < 4u64 {
+        let f: Facing = facings[fi]
+        let bits: u16 = 0u16
+        while bits < 8u16 {
+            let occ: bool = (bits & 1u16) != 0u16
+            let att: bool = (bits & 2u16) != 0u16
+            let post: bool = (bits & 4u16) != 0u16
+            let n: u64 = fill_seat_boxes(f, att, post, mut buf)
+            let key: u16 = seat_state_key(f, occ, att, post)
+            set_all_channels(mut pack, path, key, buf[0u64..n])
+            bits += 1u16
+        }
+        fi += 1u64
+    }
+}
+
+priv fn register_support_shapes(mut pack: content.ContentPackBuilder, path: str) {
+    let zero: content.QuarterBox = content.QuarterBox.full_cube()
+    let buf: [content.QuarterBox; 2] = [zero; 2]
+    let dn: u64 = fill_support_boxes(.North, true, .Big, .Small, mut buf)
+    set_all_channels(mut pack, path, content.MSH2_STATE_DEFAULT, buf[0u64..dn])
+    let facings: [Facing; 4] = all_facings()
+    let shapes: [SupportShape; 3] = [.Big, .Small, .Hidden]
+    let fi: u64 = 0u64
+    while fi < 4u64 {
+        let f: Facing = facings[fi]
+        let ui: u16 = 0u16
+        while ui < 2u16 {
+            let up: bool = ui == 1u16
+            let hi: u64 = 0u64
+            while hi < 3u64 {
+                let vi: u64 = 0u64
+                while vi < 3u64 {
+                    let n: u64 = fill_support_boxes(f, up, shapes[hi], shapes[vi], mut buf)
+                    let key: u16 = support_state_key(f, up, shapes[hi], shapes[vi])
+                    set_all_channels(mut pack, path, key, buf[0u64..n])
+                    vi += 1u64
+                }
+                hi += 1u64
+            }
+            ui += 1u16
+        }
+        fi += 1u64
+    }
+}
+
+/// Registers all `decorative_blocks` content definitions into `pack`.
+pub fn register_content(mut pack: content.ContentPackBuilder) {
+    register_state_props(mut pack)
+
+    let empty_boxes: [content.QuarterBox; 0] = []
+    let ord: u32 = 1u32
+
+    // 1. Standalone blocks (matching upstream `DBBlocks.java`).
+    // Note: upstream does not set `requiresCorrectToolForDrops()` on any block.
+    let no_col_flags: u32 = content.BLK_NO_COLLISION
+        | content.BLK_REPLACEABLE
+        | content.BLK_SUB_BOX_SHAPE
+        | content.BLK_TICKLESS
+    let wl_sub_flags: u32 = content.BLK_WATERLOGGABLE
+        | content.BLK_SUB_BOX_SHAPE
+        | content.BLK_TICKLESS
+
+    // Chandelier & Soul Chandelier (light 15 / 11, strength 0.3, noCollision, replaceable).
+    let chand_box: [content.QuarterBox; 1] = chandelier_outline_box()
+    pack.add_block_with_shape(
+        DB_NS, "chandelier",
+        mk_block_def(0.3f32, 0.3f32, 15u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, 0u32, ord),
+        mk_bounds(2u8, 0u8, 2u8, 14u8, 12u8, 14u8),
+    )
+    set_split_channels(mut pack, "chandelier", content.MSH2_STATE_DEFAULT, chand_box, empty_boxes)
+    pack.add_item_in_tab(DB_NS, "chandelier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    pack.add_block_with_shape(
+        DB_NS, "soul_chandelier",
+        mk_block_def(0.3f32, 0.3f32, 11u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, 0u32, ord),
+        mk_bounds(2u8, 0u8, 2u8, 14u8, 12u8, 14u8),
+    )
+    set_split_channels(mut pack, "soul_chandelier", content.MSH2_STATE_DEFAULT, chand_box, empty_boxes)
+    pack.add_item_in_tab(DB_NS, "soul_chandelier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    // Brazier & Soul Brazier (light 15 / 10 when lit, strength 3.0, pickaxe, waterloggable).
+    let braz_out: [content.QuarterBox; 1] = brazier_outline_box()
+    let braz_col: [content.QuarterBox; 1] = brazier_collision_box()
+    let braz_bits: u16 = content.STATE_LIT | content.STATE_WATERLOGGED
+    pack.add_block_with_shape(
+        DB_NS, "brazier",
+        mk_block_def(3.0f32, 3.0f32, 15u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, wl_sub_flags, braz_bits, MAP_COLOR_METAL, ord),
+        mk_bounds(2u8, 0u8, 2u8, 14u8, 14u8, 14u8),
+    )
+    set_split_channels(mut pack, "brazier", content.MSH2_STATE_DEFAULT, braz_out, braz_col)
+    pack.add_item_in_tab(DB_NS, "brazier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    pack.add_block_with_shape(
+        DB_NS, "soul_brazier",
+        mk_block_def(3.0f32, 3.0f32, 10u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, wl_sub_flags, braz_bits, MAP_COLOR_METAL, ord),
+        mk_bounds(2u8, 0u8, 2u8, 14u8, 14u8, 14u8),
+    )
+    set_split_channels(mut pack, "soul_brazier", content.MSH2_STATE_DEFAULT, braz_out, braz_col)
+    pack.add_item_in_tab(DB_NS, "soul_brazier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    // Bar Panel & Lattice (vanilla `TrapDoorBlock` base, 3px thickness, no synthesized `minecraft:trapdoors` tag).
+    pack.add_block_with_base_flags(
+        DB_NS, "bar_panel",
+        mk_block_def(5.0f32, 5.0f32, 0u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, content.BLK_WATERLOGGABLE | content.BLK_TICKLESS, 0u16, MAP_COLOR_METAL, ord),
+        .Trapdoor,
+        content.BLOCK_BASE_FLAG_NO_DEFAULT_TAGS,
+    )
+    pack.add_item_in_tab(DB_NS, "bar_panel", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    pack.add_block_with_base_flags(
+        DB_NS, "lattice",
+        mk_block_def(1.2f32, 1.2f32, 0u8, content.TOOL_AXE, content.RENDER_CUTOUT, content.BLK_WATERLOGGABLE | content.BLK_TICKLESS, 0u16, MAP_COLOR_WOOD, ord),
+        .Trapdoor,
+        content.BLOCK_BASE_FLAG_NO_DEFAULT_TAGS,
+    )
+    pack.add_item_in_tab(DB_NS, "lattice", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    // Big Chain (axis x/y/z + waterlogged, strength 4.3, pickaxe, climbable via tag).
+    pack.add_block_with_shape(
+        DB_NS, "chain",
+        mk_block_def(4.3f32, 4.3f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_AXIS | content.STATE_WATERLOGGED, MAP_COLOR_METAL, ord),
+        mk_bounds(4u8, 0u8, 4u8, 12u8, 16u8, 12u8),
+    )
+    set_split_channels(mut pack, "chain", content.MSH2_STATE_DEFAULT, chain_outline_box(AXIS_KEY_Y), chain_collision_box(AXIS_KEY_Y))
+    set_split_channels(mut pack, "chain", AXIS_KEY_X, chain_outline_box(AXIS_KEY_X), chain_collision_box(AXIS_KEY_X))
+    set_split_channels(mut pack, "chain", AXIS_KEY_Y, chain_outline_box(AXIS_KEY_Y), chain_collision_box(AXIS_KEY_Y))
+    set_split_channels(mut pack, "chain", AXIS_KEY_Z, chain_outline_box(AXIS_KEY_Z), chain_collision_box(AXIS_KEY_Z))
+    pack.add_item_in_tab(DB_NS, "chain", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    // Stone Pillar (waterlogged only, no axis in upstream `PillarBlock`, strength 1.5 / 6.5).
+    let pil_box: [content.QuarterBox; 1] = stone_pillar_box()
+    pack.add_block_with_shape(
+        DB_NS, "stone_pillar",
+        mk_block_def(1.5f32, 6.5f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_WATERLOGGED, MAP_COLOR_STONE, ord),
+        mk_bounds(2u8, 0u8, 2u8, 14u8, 16u8, 14u8),
+    )
+    set_all_channels(mut pack, "stone_pillar", content.MSH2_STATE_DEFAULT, pil_box)
+    pack.add_item_in_tab(DB_NS, "stone_pillar", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    // Rocky Dirt (full opaque cube, strength 1.0 / 6.0, shovel).
+    pack.add_block(
+        DB_NS, "rocky_dirt",
+        mk_block_def(1.0f32, 6.0f32, 0u8, content.TOOL_SHOVEL, content.RENDER_SOLID, content.BLK_OPAQUE | content.BLK_TICKLESS, 0u16, MAP_COLOR_DIRT, ord),
+    )
+    pack.add_item_in_tab(DB_NS, "rocky_dirt", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    ord += 1u32
+
+    // Bonfire & Soul Bonfire (no block item, light 15 / 14, strength 0, noCollision, replaceable, empty loot table).
+    let bon_box: [content.QuarterBox; 1] = bonfire_outline_box()
+    pack.add_block_with_shape(
+        DB_NS, "bonfire",
+        mk_block_def(0.0f32, 0.0f32, 15u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, MAP_COLOR_FIRE, ord),
+        mk_bounds(0u8, 0u8, 0u8, 16u8, 2u8, 16u8),
+    )
+    set_split_channels(mut pack, "bonfire", content.MSH2_STATE_DEFAULT, bon_box, empty_boxes)
+    ord += 1u32
+
+    pack.add_block_with_shape(
+        DB_NS, "soul_bonfire",
+        mk_block_def(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, MAP_COLOR_CYAN, ord),
+        mk_bounds(0u8, 0u8, 0u8, 16u8, 2u8, 16u8),
+    )
+    set_split_channels(mut pack, "soul_bonfire", content.MSH2_STATE_DEFAULT, bon_box, empty_boxes)
+    ord += 1u32
+
+    // 2. Wood-set blocks in upstream `Registration.getTab()` order: beams, seats, supports, palisades.
+    let woods: [WoodType; 11] = all_woods()
+    let pal_props: [u64; 4] = [db_hash("north"), db_hash("east"), db_hash("south"), db_hash("west")]
+    let seat_props: [u64; 3] = [db_hash("occupied"), db_hash("attached"), db_hash("post")]
+    let sup_props: [u64; 3] = [db_hash("up"), db_hash("horizontal"), db_hash("vertical")]
+
+    // 10 Beams (RotatedPillarBlock, strength 1.2, opaque, all woods except bamboo).
+    let i: u64 = 0u64
+    while i < WOOD_COUNT {
+        let w: WoodType = woods[i]
+        if wood_has_beam(w) {
+            let p: str = beam_path(w)
+            pack.add_block_with_base_flags(
+                DB_NS, p,
+                mk_block_def(1.2f32, 1.2f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, content.BLK_OPAQUE | content.BLK_TICKLESS, 0u16, wood_map_color(w), ord),
+                .Pillar,
+                content.BLOCK_BASE_FLAG_NO_DEFAULT_TAGS,
+            )
+            pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+            ord += 1u32
+        }
+        i += 1u64
+    }
+
+    // 11 Seats (facing + waterlogged + occupied/attached/post, strength 1.2).
+    i = 0u64
+    while i < WOOD_COUNT {
+        let w: WoodType = woods[i]
+        let p: str = seat_path(w)
+        pack.add_block_with_shape(
+            DB_NS, p,
+            mk_block_def(1.2f32, 1.2f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_FACING | content.STATE_WATERLOGGED, wood_map_color(w), ord),
+            mk_bounds(0u8, 4u8, 4u8, 16u8, 7u8, 12u8),
+        )
+        let _: bool = pack.set_block_state_props(DB_NS, p, seat_props)
+        register_seat_shapes(mut pack, p)
+        pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, content.ITEM_STACKABLE_META), DB_NS, CREATIVE_TAB_PATH)
+        ord += 1u32
+        i += 1u64
+    }
+
+    // 11 Supports (facing + waterlogged + up/horizontal/vertical, strength 1.2).
+    i = 0u64
+    while i < WOOD_COUNT {
+        let w: WoodType = woods[i]
+        let p: str = support_path(w)
+        pack.add_block_with_shape(
+            DB_NS, p,
+            mk_block_def(1.2f32, 1.2f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_FACING | content.STATE_WATERLOGGED, wood_map_color(w), ord),
+            mk_bounds(0u8, 0u8, 0u8, 16u8, 16u8, 16u8),
+        )
+        let _: bool = pack.set_block_state_props(DB_NS, p, sup_props)
+        register_support_shapes(mut pack, p)
+        pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, content.ITEM_STACKABLE_META), DB_NS, CREATIVE_TAB_PATH)
+        ord += 1u32
+        i += 1u64
+    }
+
+    // 11 Palisades (waterlogged + north/east/south/west, strength 2.0 / 4.0, 1.5-block collision).
+    i = 0u64
+    while i < WOOD_COUNT {
+        let w: WoodType = woods[i]
+        let p: str = palisade_path(w)
+        pack.add_block_with_shape(
+            DB_NS, p,
+            mk_block_def(2.0f32, 4.0f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_WATERLOGGED, wood_map_color(w), ord),
+            mk_bounds(5u8, 0u8, 5u8, 11u8, 16u8, 11u8),
+        )
+        let _: bool = pack.set_block_state_props(DB_NS, p, pal_props)
+        register_palisade_shapes(mut pack, p)
+        pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+        ord += 1u32
+        i += 1u64
+    }
+
+    // 3. Standalone `blockstate_copy_item` (stack size 1, hidden from creative tab as in upstream).
+    pack.add_item(
+        DB_NS,
+        BLOCKSTATE_COPY_ITEM_PATH,
+        content.ItemDef {
+            id_hash: 0u64
+            name_off: 0u32
+            name_len: 0u32
+            max_stack: 1u16
+            durability: 0u32
+            rarity: content.RARITY_COMMON
+            category: content.ITEM_PLAIN
+            attack_dmg: 0.0f32
+            attack_speed: 0.0f32
+            mining_speed: 1.0f32
+            harvest_tier: 0u8
+            enchantability: 0u16
+            armor_slot: content.ARMOR_NONE
+            armor_pts: 0.0f32
+            toughness: 0.0f32
+            knockback_res: 0.0f32
+            energy_cap: 0u64
+            nutrition: 0u16
+            saturation: 0.0f32
+            flags: content.ITEM_CONSUME_USE_ON_CLIENT
+            block_id: 0u32
+            model_id: ord
+            tab_id: content.CREATIVE_TAB_HIDDEN
+        },
+    )
+
+    // 4. Declarative `TBL_FLUID` metadata for `decorative_blocks:thatch` (host registration awaits `DB-GAP-01`).
+    pack.add_fluid(
+        DB_NS,
+        THATCH_PATH,
+        content.FluidDef {
+            id_hash: 0u64
+            name_off: 0u32
+            name_len: 0u32
+            color_rgba: THATCH_COLOR_RGBA
+            density: THATCH_DENSITY
+            viscosity: THATCH_VISCOSITY
+            temp_mk: 300_000u32
+            luminosity: 0u8
+            is_gas: false
+            flags: 0u32
+            block_id: 0u32
+            bucket_id: 0u32
+            tex_still_id: 0u32
+            tex_flow_id: 0u32
+        },
+    )
+
+    // 5. Invisible non-saveable seat anchor entity (`decorative_blocks:dummy_entity`).
+    pack.add_entity(
+        DB_NS,
+        DUMMY_ENTITY_PATH,
+        content.EntityDef {
+            id_hash: 0u64
+            name_off: 0u32
+            name_len: 0u32
+            width: 0.0001f32
+            height: 0.0001f32
+            eye_height: 0.0001f32
+            max_hp: 1.0f32
+            move_speed: 0.0f32
+            attack_dmg: 0.0f32
+            armor: 0.0f32
+            tracking_range: 256u16
+            update_interval: 20u8
+            spawn_group: content.SPAWN_MISC
+            flags: content.ENT_RIDEABLE | content.ENT_NO_GRAVITY | content.ENT_FIRE_IMMUNE
+            model_id: 0u32
+        },
+    )
+    // In MC 26.4.1, `Avatar.DEFAULT_VEHICLE_ATTACHMENT` is `(0, 0.6, 0)` (subtracted from
+    // `entity.y + seat.y`). With `SEAT_ENTITY_Y_OFFSET = 0.25`, `seat.y = 0.25` places the
+    // rider's seated attachment at `y + 0.50`, resting cleanly on the `7/16` (`0.4375`) plank top.
+    let seats: [content.EntitySeat; 1] = [content.entity_seat(0.0f32, 0.25f32, 0.0f32)]
+    let _: bool = pack.set_entity_seats(DB_NS, DUMMY_ENTITY_PATH, seats, false)
+
+    // 6. Creative tab linked strictly by `id_hash` to `decorative_blocks:brazier`.
+    pack.add_creative_tab_with_icon(
+        DB_NS,
+        CREATIVE_TAB_PATH,
+        CREATIVE_TAB_TITLE_KEY,
+        content.CreativeTabDef {
+            id_hash: 0u64
+            name_off: 0u32
+            name_len: 0u32
+            title_off: 0u32
+            title_len: 0u32
+            icon_item_id: content.CREATIVE_TAB_ICON_NONE
+            sort_order: 0u16
+            flags: 0u16
+        },
+        DB_NS,
+        "brazier",
+    )
+}
+
+/// Builds and returns the standalone BLAKE3-sealed `MCNT` content pack bytes for testing.
+pub fn build_content_defs() -> Vec<u8> {
+    let b: content.ContentPackBuilder = content.ContentPackBuilder.new()
+    register_content(mut b)
+    content.ContentPackBuilder.finish(move b)
+}

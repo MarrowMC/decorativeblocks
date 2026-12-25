@@ -1,0 +1,810 @@
+namespace decorativeblocks
+
+// Pure, fail-closed blockstate string parsing/formatting and upstream gameplay
+// state-transition rules (palisade connections, seat placement/range/attachment,
+// support axe activation, brazier/bar_panel toggles, and `blockstate_copy_item`).
+
+/// Maximum accepted canonical blockstate string length in bytes.
+pub const MAX_STATE_NAME_BYTES: u64 = 512u64
+
+/// Maximum number of `key=value` properties parsed from one blockstate string.
+pub const MAX_STATE_PROPS: u64 = 32u64
+
+/// One `key=value` property pair in a parsed blockstate string.
+@derive(Eq)
+pub struct StateProp {
+    /// Property name (lowercase ASCII token).
+    pub key: str
+    /// Property value (lowercase ASCII token).
+    pub val: str
+}
+
+/// Parsed canonical `ns:path` or `ns:path[k=v,...]` blockstate.
+@derive(Eq)
+pub struct ParsedState {
+    /// Base block identifier (`ns:path`).
+    pub base: str
+    /// Property pairs (sorted by `key` when formatted).
+    pub props: Vec<StateProp>
+}
+
+/// Decoded `PalisadeBlock` state properties.
+@derive(Copy, Eq)
+pub struct PalisadeState {
+    /// Connected on north (`-Z`).
+    pub north: bool
+    /// Connected on east (`+X`).
+    pub east: bool
+    /// Connected on south (`+Z`).
+    pub south: bool
+    /// Connected on west (`-X`).
+    pub west: bool
+    /// Waterlogged flag.
+    pub waterlogged: bool
+}
+
+/// Decoded `SeatBlock` state properties.
+@derive(Copy, Eq)
+pub struct SeatState {
+    /// Horizontal facing.
+    pub facing: Facing
+    /// Whether a bottom post connects to the block below.
+    pub attached: bool
+    /// Whether the seat is marked occupied.
+    pub occupied: bool
+    /// Whether a top post is present (prevents sitting).
+    pub post: bool
+    /// Waterlogged flag.
+    pub waterlogged: bool
+}
+
+/// Decoded `SupportBlock` state properties.
+@derive(Copy, Eq)
+pub struct SupportState {
+    /// Horizontal facing.
+    pub facing: Facing
+    /// True for normal ceiling/top support, false for upside-down floor support.
+    pub up: bool
+    /// Horizontal arm shape (`big`, `small`, `hidden`).
+    pub horizontal: SupportShape
+    /// Vertical arm shape (`big`, `small`, `hidden`).
+    pub vertical: SupportShape
+    /// Waterlogged flag.
+    pub waterlogged: bool
+}
+
+/// Decoded `BrazierBlock` state properties.
+@derive(Copy, Eq)
+pub struct BrazierState {
+    /// True when burning.
+    pub lit: bool
+    /// Waterlogged flag.
+    pub waterlogged: bool
+}
+
+/// Returns `true` if `b` is a valid lowercase Minecraft property token byte (`[a-z0-9_]`).
+@budget(max_heap_allocs: 0)
+priv fn is_prop_token_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// Returns `true` if `b` is a valid Minecraft resource-location byte (`[a-z0-9_./:-]`).
+@budget(max_heap_allocs: 0)
+priv fn is_id_byte(b: u8) -> bool {
+    is_prop_token_byte(b) || b == ':' || b == '/' || b == '.' || b == '-'
+}
+
+/// Validates a non-empty `ns:path` identifier string.
+@budget(max_heap_allocs: 0)
+pub fn is_valid_block_id(s: str) -> bool {
+    let n: u64 = s.len()
+    if n < 3u64 || n > 256u64 {
+        return false
+    }
+    let colons: u64 = 0u64
+    let colon_pos: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = s.byte(i)
+        if !is_id_byte(b) {
+            return false
+        }
+        if b == ':' {
+            colons += 1u64
+            colon_pos = i
+        }
+        i += 1u64
+    }
+    colons == 1u64 && colon_pos > 0u64 && colon_pos + 1u64 < n
+}
+
+/// Validates a non-empty property key or value token (`[a-z0-9_]+`).
+@budget(max_heap_allocs: 0)
+pub fn is_valid_prop_token(s: str) -> bool {
+    let n: u64 = s.len()
+    if n == 0u64 || n > 64u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < n {
+        if !is_prop_token_byte(s.byte(i)) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn slice_ascii(s: str, start: u64, end: u64) -> Option<str> {
+    if start > end || end > s.len() {
+        return .None
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(end - start)
+    let i: u64 = start
+    while i < end {
+        let b: u8 = s.byte(i)
+        if b >= 128u8 {
+            return .None
+        }
+        out.push_byte(b)
+        i += 1u64
+    }
+    try {
+        .Some(out.to_str()?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Compares two ASCII strings lexicographically (matching Java `String.compareTo` on ASCII).
+@budget(max_heap_allocs: 0)
+pub fn ascii_less(a: str, b: str) -> bool {
+    let na: u64 = a.len()
+    let nb: u64 = b.len()
+    let m: u64 = if na < nb { na } else { nb }
+    let i: u64 = 0u64
+    while i < m {
+        let ba: u8 = a.byte(i)
+        let bb: u8 = b.byte(i)
+        if ba != bb {
+            return ba < bb
+        }
+        i += 1u64
+    }
+    na < nb
+}
+
+/// Parses `ns:path` or `ns:path[k=v,...]` into `ParsedState`, failing closed on malformed input.
+pub fn parse_block_state(raw: str) -> Option<ParsedState> {
+    let n: u64 = raw.len()
+    if n < 3u64 || n > MAX_STATE_NAME_BYTES {
+        return .None
+    }
+    let lb: u64 = 0u64
+    while lb < n && raw.byte(lb) != '[' {
+        lb += 1u64
+    }
+    if lb == n {
+        if !is_valid_block_id(raw) {
+            return .None
+        }
+        return .Some(ParsedState { base: raw.clone(), props: Vec.new<StateProp>() })
+    }
+    if raw.byte(n - 1u64) != ']' || lb + 1u64 >= n {
+        return .None
+    }
+    let .Some(base) = slice_ascii(raw, 0u64, lb) else { return .None }
+    if !is_valid_block_id(base) {
+        return .None
+    }
+    let props: Vec<StateProp> = Vec.new<StateProp>()
+    let cur: u64 = lb + 1u64
+    let end: u64 = n - 1u64
+    if cur == end {
+        return .None
+    }
+    while cur < end {
+        if props.len() >= MAX_STATE_PROPS {
+            return .None
+        }
+        let eq: u64 = cur
+        while eq < end && raw.byte(eq) != '=' && raw.byte(eq) != ',' {
+            eq += 1u64
+        }
+        if eq >= end || raw.byte(eq) != '=' {
+            return .None
+        }
+        let comma: u64 = eq + 1u64
+        while comma < end && raw.byte(comma) != ',' {
+            comma += 1u64
+        }
+        let .Some(k) = slice_ascii(raw, cur, eq) else { return .None }
+        let .Some(v) = slice_ascii(raw, eq + 1u64, comma) else { return .None }
+        if !is_valid_prop_token(k) || !is_valid_prop_token(v) {
+            return .None
+        }
+        // Reject duplicate property keys.
+        let di: u64 = 0u64
+        while di < props.len() {
+            if props[di].key == k {
+                return .None
+            }
+            di += 1u64
+        }
+        props.push(StateProp { key: move k, val: move v })
+        if comma == end {
+            cur = end
+        } else {
+            if comma + 1u64 >= end {
+                return .None
+            }
+            cur = comma + 1u64
+        }
+    }
+    .Some(ParsedState { base: move base, props: move props })
+}
+
+/// Returns the value of property `key` in `ps`, or `.None` if absent.
+pub fn state_get_prop(ps: ParsedState, key: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < ps.props.len() {
+        if ps.props[i].key == key {
+            return .Some(ps.props[i].val.clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Returns `true` if `ps` has boolean property `key=true` (defaults to `fallback` if absent).
+pub fn state_get_bool(ps: ParsedState, key: str, fallback: bool) -> bool {
+    let i: u64 = 0u64
+    while i < ps.props.len() {
+        if ps.props[i].key == key {
+            if ps.props[i].val == "true" { return true }
+            if ps.props[i].val == "false" { return false }
+            return fallback
+        }
+        i += 1u64
+    }
+    fallback
+}
+
+/// Sets or updates an existing property `key` in `ps` (returns `true` if `key` existed and was updated).
+pub fn state_set_existing_prop(mut ps: ParsedState, key: str, val: str) -> bool {
+    let i: u64 = 0u64
+    while i < ps.props.len() {
+        if ps.props[i].key == key {
+            ps.props[i].val = val.clone()
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Formats `ps` in canonical `Mc264BlockFacts.formatStateName` order (properties sorted by name).
+pub fn format_block_state(ps: ParsedState) -> str {
+    let n: u64 = ps.props.len()
+    if n == 0u64 {
+        return ps.base.clone()
+    }
+    let order: Vec<u64> = Vec.with_capacity<u64>(n)
+    let i: u64 = 0u64
+    while i < n {
+        order.push(i)
+        i += 1u64
+    }
+    // Insertion sort (n <= 32).
+    i = 1u64
+    while i < n {
+        let cur: u64 = order[i]
+        let j: u64 = i
+        while j > 0u64 && ascii_less(ps.props[cur].key, ps.props[order[j - 1u64]].key) {
+            order[j] = order[j - 1u64]
+            j -= 1u64
+        }
+        order[j] = cur
+        i += 1u64
+    }
+    let out: str = ps.base.clone()
+    out.push("[")
+    i = 0u64
+    while i < n {
+        if i > 0u64 {
+            out.push(",")
+        }
+        let idx: u64 = order[i]
+        out.push(ps.props[idx].key)
+        out.push("=")
+        out.push(ps.props[idx].val)
+        i += 1u64
+    }
+    out.push("]")
+    out
+}
+
+/// Returns `"true"` or `"false"`.
+@budget(max_heap_allocs: 0)
+pub fn bool_str(v: bool) -> str {
+    if v { "true" } else { "false" }
+}
+
+/// Extracts `PalisadeState` from a parsed palisade blockstate.
+pub fn decode_palisade_state(ps: ParsedState) -> PalisadeState {
+    PalisadeState {
+        north: state_get_bool(ps, "north", false)
+        east: state_get_bool(ps, "east", false)
+        south: state_get_bool(ps, "south", false)
+        west: state_get_bool(ps, "west", false)
+        waterlogged: state_get_bool(ps, "waterlogged", false)
+    }
+}
+
+/// Formats a canonical `decorative_blocks:<wood>_palisade[...]` state string (alphabetical keys).
+pub fn format_palisade_state(w: WoodType, s: PalisadeState) -> str {
+    let p: str = palisade_path(w)
+    let e: str = bool_str(s.east)
+    let n: str = bool_str(s.north)
+    let so: str = bool_str(s.south)
+    let wl: str = bool_str(s.waterlogged)
+    let we: str = bool_str(s.west)
+    "decorative_blocks:$p[east=$e,north=$n,south=$so,waterlogged=$wl,west=$we]"
+}
+
+/// Extracts `SeatState` from a parsed seat blockstate.
+pub fn decode_seat_state(ps: ParsedState) -> SeatState {
+    let facing: Facing = match state_get_prop(ps, "facing") {
+        .Some(fs) => facing_parse(fs) ?? .North,
+        .None => .North,
+    }
+    SeatState {
+        facing
+        attached: state_get_bool(ps, "attached", false)
+        occupied: state_get_bool(ps, "occupied", false)
+        post: state_get_bool(ps, "post", false)
+        waterlogged: state_get_bool(ps, "waterlogged", false)
+    }
+}
+
+/// Formats a canonical `decorative_blocks:<wood>_seat[...]` state string (alphabetical keys).
+pub fn format_seat_state(w: WoodType, s: SeatState) -> str {
+    let p: str = seat_path(w)
+    let att: str = bool_str(s.attached)
+    let f: str = facing_name(s.facing)
+    let occ: str = bool_str(s.occupied)
+    let po: str = bool_str(s.post)
+    let wl: str = bool_str(s.waterlogged)
+    "decorative_blocks:$p[attached=$att,facing=$f,occupied=$occ,post=$po,waterlogged=$wl]"
+}
+
+/// Extracts `SupportState` from a parsed support blockstate.
+pub fn decode_support_state(ps: ParsedState) -> SupportState {
+    let facing: Facing = match state_get_prop(ps, "facing") {
+        .Some(fs) => facing_parse(fs) ?? .North,
+        .None => .North,
+    }
+    let horizontal: SupportShape = match state_get_prop(ps, "horizontal") {
+        .Some(hs) => support_shape_parse(hs) ?? .Big,
+        .None => .Big,
+    }
+    let vertical: SupportShape = match state_get_prop(ps, "vertical") {
+        .Some(vs) => support_shape_parse(vs) ?? .Small,
+        .None => .Small,
+    }
+    SupportState {
+        facing
+        up: state_get_bool(ps, "up", true)
+        horizontal
+        vertical
+        waterlogged: state_get_bool(ps, "waterlogged", false)
+    }
+}
+
+/// Formats a canonical `decorative_blocks:<wood>_support[...]` state string (alphabetical keys).
+pub fn format_support_state(w: WoodType, s: SupportState) -> str {
+    let p: str = support_path(w)
+    let f: str = facing_name(s.facing)
+    let h: str = support_shape_name(s.horizontal)
+    let u: str = bool_str(s.up)
+    let v: str = support_shape_name(s.vertical)
+    let wl: str = bool_str(s.waterlogged)
+    "decorative_blocks:$p[facing=$f,horizontal=$h,up=$u,vertical=$v,waterlogged=$wl]"
+}
+
+/// Extracts `BrazierState` from a parsed brazier blockstate.
+pub fn decode_brazier_state(ps: ParsedState) -> BrazierState {
+    BrazierState {
+        lit: state_get_bool(ps, "lit", false)
+        waterlogged: state_get_bool(ps, "waterlogged", false)
+    }
+}
+
+/// Formats a canonical `decorative_blocks:{brazier,soul_brazier}[lit=...,waterlogged=...]` string.
+pub fn format_brazier_state(is_soul: bool, s: BrazierState) -> str {
+    let p: str = if is_soul { "soul_brazier" } else { "brazier" }
+    let l: str = bool_str(s.lit)
+    let wl: str = bool_str(s.waterlogged)
+    "decorative_blocks:$p[lit=$l,waterlogged=$wl]"
+}
+
+/// Computes `SeatBlock` placement facing: side-face clicks rotate clockwise; UP/DOWN keep `current`.
+@budget(max_heap_allocs: 0)
+pub fn seat_placement_facing(clicked_face: u8, current: Facing) -> Facing {
+    match facing_from_3d(clicked_face) {
+        .Some(side) => facing_clockwise(side),
+        .None => current,
+    }
+}
+
+/// Matches upstream `SeatBlock.isPlayerInRange` (`AABB.ofSize(pos.getCenter(), 2, 2, 2).contains(playerPos)`).
+@budget(max_heap_allocs: 0)
+pub fn is_player_in_seat_range(player_pos: marrow.Vec3d, bx: i32, by: i32, bz: i32) -> bool {
+    if !std.f64.is_finite(player_pos.x) || !std.f64.is_finite(player_pos.y) || !std.f64.is_finite(player_pos.z) {
+        return false
+    }
+    let cx: f64 = bx.to_f64() + 0.5f64
+    let cy: f64 = by.to_f64() + 0.5f64
+    let cz: f64 = bz.to_f64() + 0.5f64
+    let r: f64 = SEAT_REACH_HALF_EXTENT
+    player_pos.x >= cx - r && player_pos.x < cx + r
+        && player_pos.y >= cy - r && player_pos.y < cy + r
+        && player_pos.z >= cz - r && player_pos.z < cz + r
+}
+
+/// Exact upstream `SupportBlock.onSupportActivation` transition given local `hit_y = hit.y - pos.y`.
+@budget(max_heap_allocs: 0)
+pub fn apply_support_activation(s: SupportState, hit_y_local: f64, sneaking: bool) -> SupportState {
+    let hit_vertical: bool = if s.horizontal == .Hidden {
+        true
+    } else if s.vertical == .Hidden {
+        false
+    } else if s.up {
+        hit_y_local < SUPPORT_TOP_THRESHOLD
+    } else {
+        hit_y_local > SUPPORT_THICKNESS
+    }
+    let out: SupportState = s
+    if sneaking {
+        if hit_vertical {
+            if s.horizontal != .Hidden {
+                out.vertical = .Hidden
+            } else {
+                out.horizontal = .Big
+            }
+        } else {
+            if s.vertical != .Hidden {
+                out.horizontal = .Hidden
+            } else {
+                out.vertical = .Small
+            }
+        }
+    } else {
+        if hit_vertical {
+            out.vertical = support_shape_switched(s.vertical)
+        } else {
+            out.horizontal = support_shape_switched(s.horizontal)
+        }
+    }
+    out
+}
+
+/// Matches upstream `SupportBlock.getStateForPlacement`: upside-down placement sets `horizontal=small`.
+@budget(max_heap_allocs: 0)
+pub fn normalize_support_placement(s: SupportState) -> SupportState {
+    let out: SupportState = s
+    if !out.up {
+        out.horizontal = .Small
+    }
+    out
+}
+
+/// Returns `true` if `base_id` is excluded by vanilla `Block.isExceptionForConnection`.
+@budget(max_heap_allocs: 0)
+pub fn is_exception_for_connection(base_id: str, in_leaves_tag: bool, in_shulker_tag: bool) -> bool {
+    if in_leaves_tag || in_shulker_tag {
+        return true
+    }
+    base_id == "minecraft:barrier"
+        || base_id == "minecraft:carved_pumpkin"
+        || base_id == "minecraft:jack_o_lantern"
+        || base_id == "minecraft:melon"
+        || base_id == "minecraft:pumpkin"
+        || base_id.ends_with("_leaves")
+        || base_id.ends_with("shulker_box")
+}
+
+/// Matches vanilla `FenceGateBlock.connectsToDirection(state, dir)`.
+@budget(max_heap_allocs: 0)
+pub fn fence_gate_connects_to(gate_facing: Facing, dir: Facing) -> bool {
+    let gate_ns: bool = gate_facing == .North || gate_facing == .South
+    let dir_ns: bool = dir == .North || dir == .South
+    gate_ns != dir_ns
+}
+
+/// Returns `true` when `boxes` (flat `[minX,minY,minZ,maxX,maxY,maxZ]*`) fully cover `face` (`0..=5`)
+/// on the 16x16 voxel-pixel grid.
+@budget(max_heap_allocs: 0)
+pub fn boxes_cover_full_face(boxes: [f32], box_count: u64, face: u8) -> bool {
+    if box_count == 0u64 || boxes.len() < box_count * 6u64 || face > 5u8 {
+        return false
+    }
+    let eps: f32 = 0.0005f32
+    let rows: [u16; 16] = [0u16; 16]
+    let bi: u64 = 0u64
+    while bi < box_count {
+        let o: u64 = bi * 6u64
+        let x0: f32 = boxes[o]
+        let y0: f32 = boxes[o + 1u64]
+        let z0: f32 = boxes[o + 2u64]
+        let x1: f32 = boxes[o + 3u64]
+        let y1: f32 = boxes[o + 4u64]
+        let z1: f32 = boxes[o + 5u64]
+        let touches: bool = false
+        let u0: f32 = 0.0f32
+        let u1: f32 = 0.0f32
+        let v0: f32 = 0.0f32
+        let v1: f32 = 0.0f32
+        if face == content.FACE_DOWN {
+            touches = y0 <= eps && y1 > y0 + eps
+            u0 = x0
+            u1 = x1
+            v0 = z0
+            v1 = z1
+        } else if face == content.FACE_UP {
+            touches = y1 >= 1.0f32 - eps && y1 > y0 + eps
+            u0 = x0
+            u1 = x1
+            v0 = z0
+            v1 = z1
+        } else if face == content.FACE_NORTH {
+            touches = z0 <= eps && z1 > z0 + eps
+            u0 = x0
+            u1 = x1
+            v0 = y0
+            v1 = y1
+        } else if face == content.FACE_SOUTH {
+            touches = z1 >= 1.0f32 - eps && z1 > z0 + eps
+            u0 = x0
+            u1 = x1
+            v0 = y0
+            v1 = y1
+        } else if face == content.FACE_WEST {
+            touches = x0 <= eps && x1 > x0 + eps
+            u0 = z0
+            u1 = z1
+            v0 = y0
+            v1 = y1
+        } else {
+            touches = x1 >= 1.0f32 - eps && x1 > x0 + eps
+            u0 = z0
+            u1 = z1
+            v0 = y0
+            v1 = y1
+        }
+        if touches {
+            if u0 <= eps && u1 >= 1.0f32 - eps && v0 <= eps && v1 >= 1.0f32 - eps {
+                return true
+            }
+            let r: u64 = 0u64
+            while r < 16u64 {
+                let vc: f32 = (r.to_f32() + 0.5f32) * 0.0625f32
+                if vc >= v0 - eps && vc <= v1 + eps {
+                    let c: u64 = 0u64
+                    while c < 16u64 {
+                        let uc: f32 = (c.to_f32() + 0.5f32) * 0.0625f32
+                        if uc >= u0 - eps && uc <= u1 + eps {
+                            rows[r] = rows[r] | (1u16 << c.to_u16())
+                        }
+                        c += 1u64
+                    }
+                }
+                r += 1u64
+            }
+        }
+        bi += 1u64
+    }
+    let r: u64 = 0u64
+    while r < 16u64 {
+        if rows[r] != 0xFFFFu16 {
+            return false
+        }
+        r += 1u64
+    }
+    true
+}
+
+/// Returns `true` when `boxes` cover the center `2x2` pixel square (`7..9 / 16`) on the `UP` face
+/// (matching vanilla `SupportType.CENTER` for `Block.canSupportCenter(level, below, UP)`).
+@budget(max_heap_allocs: 0)
+pub fn boxes_support_center_up(boxes: [f32], box_count: u64) -> bool {
+    if box_count == 0u64 || boxes.len() < box_count * 6u64 {
+        return false
+    }
+    let eps: f32 = 0.0005f32
+    let lo: f32 = 7.0f32 * 0.0625f32
+    let hi: f32 = 9.0f32 * 0.0625f32
+    let mask: u8 = 0u8
+    let bi: u64 = 0u64
+    while bi < box_count {
+        let o: u64 = bi * 6u64
+        let x0: f32 = boxes[o]
+        let y0: f32 = boxes[o + 1u64]
+        let z0: f32 = boxes[o + 2u64]
+        let x1: f32 = boxes[o + 3u64]
+        let y1: f32 = boxes[o + 4u64]
+        let z1: f32 = boxes[o + 5u64]
+        if y1 >= 1.0f32 - eps && y1 > y0 + eps {
+            if x0 <= lo + eps && x1 >= hi - eps && z0 <= lo + eps && z1 >= hi - eps {
+                return true
+            }
+            let pts: [f32; 2] = [7.5f32 * 0.0625f32, 8.5f32 * 0.0625f32]
+            let ri: u64 = 0u64
+            while ri < 2u64 {
+                let ci: u64 = 0u64
+                while ci < 2u64 {
+                    if pts[ci] >= x0 - eps && pts[ci] <= x1 + eps
+                        && pts[ri] >= z0 - eps && pts[ri] <= z1 + eps
+                    {
+                        mask = mask | (1u8 << (ri * 2u64 + ci).to_u8())
+                    }
+                    ci += 1u64
+                }
+                ri += 1u64
+            }
+        }
+        bi += 1u64
+    }
+    mask == 0x0Fu8
+}
+
+/// Evaluates `PalisadeBlock.canConnect` against a parsed neighbor blockstate.
+pub fn palisade_can_connect(
+    neighbor: ParsedState,
+    neighbor_face_sturdy: bool,
+    neighbor_face_toward_self: Facing,
+    in_fence_gates_tag: bool,
+    in_leaves_tag: bool,
+    in_shulker_tag: bool,
+) -> bool {
+    let nh: u64 = content.id_hash_full(neighbor.base)
+    if classify_block_hash(nh) is .Some(kind) {
+        if kind is .Palisade { .. } {
+            return true
+        }
+    }
+    let is_gate: bool = in_fence_gates_tag || neighbor.base.ends_with("_fence_gate")
+    if is_gate {
+        if state_get_prop(neighbor, "facing") is .Some(fs) {
+            if facing_parse(fs) is .Some(gf) {
+                if fence_gate_connects_to(gf, neighbor_face_toward_self) {
+                    return true
+                }
+            }
+        }
+    }
+    !is_exception_for_connection(neighbor.base, in_leaves_tag, in_shulker_tag) && neighbor_face_sturdy
+}
+
+/// Returns `true` if `prop` is in `BlockstateCopyItem.allowedProperties` for `ps`.
+///
+/// Covers all 3 Decorative Blocks families (`palisade`, `seat`, `support`) plus all
+/// vanilla block classes registered in upstream `BlockstateCopyItem.<clinit>`.
+pub fn is_copyable_property(ps: ParsedState, prop: str) -> bool {
+    let id: str = ps.base.clone()
+    let h: u64 = content.id_hash_full(id)
+    if classify_block_hash(h) is .Some(kind) {
+        return match kind {
+            .Palisade { .. } => prop == "north" || prop == "east" || prop == "south" || prop == "west",
+            .Seat { .. } => prop == "facing" || prop == "post" || prop == "attached",
+            .Support { .. } => prop == "horizontal" || prop == "vertical" || prop == "facing" || prop == "up",
+            .BarPanel => prop == "facing" || prop == "half" || prop == "open",
+            .Lattice => prop == "facing" || prop == "half" || prop == "open",
+            .Beam { .. } => prop == "axis",
+            .Chain => prop == "axis",
+            _ => false,
+        }
+    }
+    if (id.ends_with("_fence") && !id.ends_with("_fence_gate"))
+        || id.ends_with("_bars")
+        || id.ends_with("_glass_pane")
+        || id == "minecraft:glass_pane"
+    {
+        return prop == "north" || prop == "east" || prop == "south" || prop == "west"
+    }
+    if id.ends_with("_wall") {
+        return prop == "up" || prop == "east" || prop == "north" || prop == "south" || prop == "west"
+    }
+    if id.ends_with("_stairs") {
+        return prop == "shape" || prop == "facing" || prop == "half"
+    }
+    if id == "minecraft:comparator" {
+        return prop == "mode"
+    }
+    if id == "minecraft:rail"
+        || id == "minecraft:powered_rail"
+        || id == "minecraft:detector_rail"
+        || id == "minecraft:activator_rail"
+        || id.ends_with("_rail")
+    {
+        return prop == "shape"
+    }
+    if id == "minecraft:dispenser" || id == "minecraft:dropper" || id == "minecraft:observer" {
+        return prop == "facing"
+    }
+    if id.ends_with("_glazed_terracotta") || id == "minecraft:repeater" {
+        return prop == "facing"
+    }
+    if id == "minecraft:brown_mushroom_block"
+        || id == "minecraft:red_mushroom_block"
+        || id == "minecraft:mushroom_stem"
+    {
+        return prop == "up" || prop == "down" || prop == "north" || prop == "south" || prop == "east" || prop == "west"
+    }
+    if id.ends_with("_trapdoor") {
+        return prop == "facing" || prop == "half" || prop == "open"
+    }
+    if id == "minecraft:redstone_wire" {
+        return prop == "east" || prop == "north" || prop == "south" || prop == "west"
+    }
+    // RotatedPillarBlock family (logs, wood, stems, hyphae, pillars, basalt, hay, bone, deepslate, chains, froglights, bamboo block).
+    if id.ends_with("_log")
+        || id.ends_with("_wood")
+        || id.ends_with("_stem")
+        || id.ends_with("_hyphae")
+        || id.ends_with("_pillar")
+        || id.ends_with("_chain")
+        || id.ends_with("_froglight")
+        || id == "minecraft:basalt"
+        || id == "minecraft:polished_basalt"
+        || id == "minecraft:hay_block"
+        || id == "minecraft:bone_block"
+        || id == "minecraft:deepslate"
+        || id == "minecraft:infested_deepslate"
+        || id == "minecraft:bamboo_block"
+        || id == "minecraft:stripped_bamboo_block"
+        || id == "minecraft:muddy_mangrove_roots"
+        || id == "minecraft:creaking_heart"
+    {
+        return prop == "axis"
+    }
+    false
+}
+
+/// Returns `true` if `ps` has at least one property eligible for `blockstate_copy_item`.
+pub fn is_copyable_state(ps: ParsedState) -> bool {
+    let i: u64 = 0u64
+    while i < ps.props.len() {
+        if is_copyable_property(ps, ps.props[i].key) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Applies upstream `BlockstateCopyItem.pasteTo`: copies only allowed properties from `clipboard_raw`
+/// onto `target_raw` when both share the exact same base block ID.
+pub fn paste_blockstate(target_raw: str, clipboard_raw: str) -> Option<str> {
+    let .Some(target) = parse_block_state(target_raw) else { return .None }
+    let .Some(clip) = parse_block_state(clipboard_raw) else { return .None }
+    if target.base != clip.base || !is_copyable_state(target) {
+        return .None
+    }
+    let out: ParsedState = target
+    let copied_any: bool = false
+    let i: u64 = 0u64
+    while i < clip.props.len() {
+        let k: str = clip.props[i].key.clone()
+        if is_copyable_property(out, k) {
+            if state_set_existing_prop(mut out, k, clip.props[i].val) {
+                copied_any = true
+            }
+        }
+        i += 1u64
+    }
+    if !copied_any {
+        return .None
+    }
+    .Some(format_block_state(out))
+}

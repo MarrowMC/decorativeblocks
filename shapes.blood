@@ -1,0 +1,216 @@
+namespace decorativeblocks
+
+// Exact `MSH2` quarter-pixel `VoxelShape` builders and `state_key` encoders
+// matching `com.marrow.mc264.MarrowBlock.stateKeyFor` (which excludes
+// `STATE_WATERLOGGED` and packs linked `MBSP` properties in declared order).
+
+/// `Direction.Axis.X.ordinal()` for `STATE_AXIS` `MSH2` keys.
+pub const AXIS_KEY_X: u16 = 0u16
+
+/// `Direction.Axis.Y.ordinal()` for `STATE_AXIS` `MSH2` keys.
+pub const AXIS_KEY_Y: u16 = 1u16
+
+/// `Direction.Axis.Z.ordinal()` for `STATE_AXIS` `MSH2` keys.
+pub const AXIS_KEY_Z: u16 = 2u16
+
+/// Encodes a `PalisadeBlock` `MSH2` key (`north | east<<1 | south<<2 | west<<3`, `0..=15`).
+@budget(max_heap_allocs: 0)
+pub fn palisade_state_key(north: bool, east: bool, south: bool, west: bool) -> u16 {
+    let n: u16 = if north { 1u16 } else { 0u16 }
+    let e: u16 = if east { 2u16 } else { 0u16 }
+    let s: u16 = if south { 4u16 } else { 0u16 }
+    let w: u16 = if west { 8u16 } else { 0u16 }
+    n | e | s | w
+}
+
+/// Encodes a `SeatBlock` `MSH2` key (`facing:3 | occupied:1 | attached:1 | post:1`, max `61`).
+@budget(max_heap_allocs: 0)
+pub fn seat_state_key(facing: Facing, occupied: bool, attached: bool, post: bool) -> u16 {
+    let f: u16 = facing_to_3d(facing).to_u16()
+    let o: u16 = if occupied { 1u16 << 3u16 } else { 0u16 }
+    let a: u16 = if attached { 1u16 << 4u16 } else { 0u16 }
+    let p: u16 = if post { 1u16 << 5u16 } else { 0u16 }
+    f | o | a | p
+}
+
+/// Encodes a `SupportBlock` `MSH2` key (`facing:3 | up:1 | horizontal:2 | vertical:2`, max `173`).
+@budget(max_heap_allocs: 0)
+pub fn support_state_key(facing: Facing, up: bool, horiz: SupportShape, vert: SupportShape) -> u16 {
+    let f: u16 = facing_to_3d(facing).to_u16()
+    let u: u16 = if up { 1u16 << 3u16 } else { 0u16 }
+    let h: u16 = support_shape_index(horiz) << 4u16
+    let v: u16 = support_shape_index(vert) << 6u16
+    f | u | h | v
+}
+
+/// Returns `BrazierBlock.BRAZIER_SHAPE` (`2, 0, 2 .. 14, 14, 14` px).
+@budget(max_heap_allocs: 0)
+pub fn brazier_outline_box() -> [content.QuarterBox; 1] {
+    [content.QuarterBox.from_pixels(2i16, 0i16, 2i16, 14i16, 14i16, 14i16)]
+}
+
+/// Returns `BrazierBlock.BRAZIER_COLLISION_SHAPE` (`2.5, 0, 2.5 .. 13.5, 13.5, 13.5` px = `10, 0, 10 .. 54, 54, 54` qpx).
+@budget(max_heap_allocs: 0)
+pub fn brazier_collision_box() -> [content.QuarterBox; 1] {
+    [content.QuarterBox.new(10i16, 0i16, 10i16, 54i16, 54i16, 54i16)]
+}
+
+/// Returns `ChandelierBlock.CHANDELIER_SHAPE` (`2, 0, 2 .. 14, 12, 14` px).
+@budget(max_heap_allocs: 0)
+pub fn chandelier_outline_box() -> [content.QuarterBox; 1] {
+    [content.QuarterBox.from_pixels(2i16, 0i16, 2i16, 14i16, 12i16, 14i16)]
+}
+
+/// Returns `BonfireBlock.BONFIRE_SHAPE` (`0, 0, 0 .. 16, 2, 16` px).
+@budget(max_heap_allocs: 0)
+pub fn bonfire_outline_box() -> [content.QuarterBox; 1] {
+    [content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 16i16, 2i16, 16i16)]
+}
+
+/// Returns `PillarBlock.PILLAR_SHAPE` (`2, 0, 2 .. 14, 16, 14` px).
+@budget(max_heap_allocs: 0)
+pub fn stone_pillar_box() -> [content.QuarterBox; 1] {
+    [content.QuarterBox.from_pixels(2i16, 0i16, 2i16, 14i16, 16i16, 14i16)]
+}
+
+/// Returns `ChainBlock` outline box for `axis_key` (`0=X`, `1=Y`, `2=Z`).
+@budget(max_heap_allocs: 0)
+pub fn chain_outline_box(axis_key: u16) -> [content.QuarterBox; 1] {
+    if axis_key == AXIS_KEY_X {
+        [content.QuarterBox.from_pixels(0i16, 4i16, 4i16, 16i16, 12i16, 12i16)]
+    } else if axis_key == AXIS_KEY_Z {
+        [content.QuarterBox.from_pixels(4i16, 4i16, 0i16, 12i16, 12i16, 16i16)]
+    } else {
+        [content.QuarterBox.from_pixels(4i16, 0i16, 4i16, 12i16, 16i16, 12i16)]
+    }
+}
+
+/// Returns `ChainBlock` collision box (`6,0,6..10,16,10` on `Y`; matches outline on `X`/`Z`).
+@budget(max_heap_allocs: 0)
+pub fn chain_collision_box(axis_key: u16) -> [content.QuarterBox; 1] {
+    if axis_key == AXIS_KEY_Y {
+        [content.QuarterBox.from_pixels(6i16, 0i16, 6i16, 10i16, 16i16, 10i16)]
+    } else {
+        chain_outline_box(axis_key)
+    }
+}
+
+/// Writes `PalisadeBlock` (`CrossCollisionBlock(3, 3, 16, 16, 24)`) boxes into `out` and returns the count (`1..=5`).
+///
+/// Pass `height_px = 16` for outline/raycast and `height_px = 24` (`1.5` blocks, `96` qpx) for collision.
+@budget(max_heap_allocs: 0)
+pub fn fill_palisade_boxes(
+    north: bool,
+    east: bool,
+    south: bool,
+    west: bool,
+    height_px: i16,
+    mut out: [content.QuarterBox; 5],
+) -> u64 {
+    let n: u64 = 0u64
+    out[n] = content.QuarterBox.from_pixels(5i16, 0i16, 5i16, 11i16, height_px, 11i16)
+    n += 1u64
+    if north {
+        out[n] = content.QuarterBox.from_pixels(5i16, 0i16, 0i16, 11i16, height_px, 5i16)
+        n += 1u64
+    }
+    if east {
+        out[n] = content.QuarterBox.from_pixels(11i16, 0i16, 5i16, 16i16, height_px, 11i16)
+        n += 1u64
+    }
+    if south {
+        out[n] = content.QuarterBox.from_pixels(5i16, 0i16, 11i16, 11i16, height_px, 16i16)
+        n += 1u64
+    }
+    if west {
+        out[n] = content.QuarterBox.from_pixels(0i16, 0i16, 5i16, 5i16, height_px, 11i16)
+        n += 1u64
+    }
+    n
+}
+
+/// Writes `SeatBlock` `VoxelShape` boxes into `out` and returns the count (`1..=3`).
+@budget(max_heap_allocs: 0)
+pub fn fill_seat_boxes(
+    facing: Facing,
+    attached: bool,
+    post: bool,
+    mut out: [content.QuarterBox; 3],
+) -> u64 {
+    let n: u64 = 0u64
+    out[n] = match facing {
+        .North => content.QuarterBox.from_pixels(0i16, 4i16, 4i16, 16i16, 7i16, 12i16),
+        .South => content.QuarterBox.from_pixels(0i16, 4i16, 4i16, 16i16, 7i16, 12i16),
+        .East => content.QuarterBox.from_pixels(4i16, 4i16, 0i16, 12i16, 7i16, 16i16),
+        .West => content.QuarterBox.from_pixels(4i16, 4i16, 0i16, 12i16, 7i16, 16i16),
+    }
+    n += 1u64
+    if attached {
+        out[n] = content.QuarterBox.from_pixels(6i16, 0i16, 6i16, 10i16, 4i16, 10i16)
+        n += 1u64
+    }
+    if post {
+        out[n] = content.QuarterBox.from_pixels(6i16, 7i16, 6i16, 10i16, 16i16, 10i16)
+        n += 1u64
+    }
+    n
+}
+
+/// Writes `SupportBlock` `VoxelShape` boxes into `out` and returns the count (`1..=2`).
+///
+/// Matches upstream `SupportBlock.getShapeForState`: when both `horiz` and `vert` are `.Hidden`,
+/// returns a full cube (`Shapes.block()`).
+@budget(max_heap_allocs: 0)
+pub fn fill_support_boxes(
+    facing: Facing,
+    up: bool,
+    horiz: SupportShape,
+    vert: SupportShape,
+    mut out: [content.QuarterBox; 2],
+) -> u64 {
+    if horiz == .Hidden && vert == .Hidden {
+        out[0u64] = content.QuarterBox.full_cube()
+        return 1u64
+    }
+    let n: u64 = 0u64
+    let y0: i16 = if up { 13i16 } else { 0i16 }
+    let y1: i16 = if up { 16i16 } else { 3i16 }
+    let ns: bool = facing == .North || facing == .South
+    match horiz {
+        .Big => {
+            out[n] = content.QuarterBox.from_pixels(0i16, y0, 0i16, 16i16, y1, 16i16)
+            n += 1u64
+        },
+        .Small => {
+            out[n] = if ns {
+                content.QuarterBox.from_pixels(4i16, y0, 0i16, 12i16, y1, 16i16)
+            } else {
+                content.QuarterBox.from_pixels(0i16, y0, 4i16, 16i16, y1, 12i16)
+            }
+            n += 1u64
+        },
+        .Hidden => {},
+    }
+    match vert {
+        .Big => {
+            out[n] = match facing {
+                .North => content.QuarterBox.from_pixels(0i16, 0i16, 13i16, 16i16, 16i16, 16i16),
+                .South => content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 16i16, 16i16, 3i16),
+                .West => content.QuarterBox.from_pixels(13i16, 0i16, 0i16, 16i16, 16i16, 16i16),
+                .East => content.QuarterBox.from_pixels(0i16, 0i16, 0i16, 3i16, 16i16, 16i16),
+            }
+            n += 1u64
+        },
+        .Small => {
+            out[n] = match facing {
+                .North => content.QuarterBox.from_pixels(4i16, 0i16, 13i16, 12i16, 16i16, 16i16),
+                .South => content.QuarterBox.from_pixels(4i16, 0i16, 0i16, 12i16, 16i16, 3i16),
+                .West => content.QuarterBox.from_pixels(13i16, 0i16, 4i16, 16i16, 16i16, 12i16),
+                .East => content.QuarterBox.from_pixels(0i16, 0i16, 4i16, 3i16, 16i16, 12i16),
+            }
+            n += 1u64
+        },
+        .Hidden => {},
+    }
+    n
+}

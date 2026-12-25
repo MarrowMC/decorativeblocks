@@ -1,0 +1,654 @@
+namespace decorativeblocks
+
+// Canonical identifiers, enums, hashes, map colors, and constants for the
+// unofficial Marrow port of lilypuree/Decorative-Blocks 5.0.2 (MIT).
+//
+// Mod ID / Blood package: `decorativeblocks`.
+// Minecraft resource namespace: `decorative_blocks` (matches upstream).
+
+/// Upstream Minecraft resource namespace used across `assets/`, `data/`, and `MCNT`.
+pub const DB_NS: str = "decorative_blocks"
+
+/// Vanilla Minecraft resource namespace.
+pub const MC_NS: str = "minecraft"
+
+/// Creative tab path (`decorative_blocks:general`).
+pub const CREATIVE_TAB_PATH: str = "general"
+
+/// Creative tab title translation key matching upstream `Registration.getTab`.
+pub const CREATIVE_TAB_TITLE_KEY: str = "itemGroup.decorative_blocks.general"
+
+/// Invisible seat anchor entity path (`decorative_blocks:dummy_entity`).
+pub const DUMMY_ENTITY_PATH: str = "dummy_entity"
+
+/// Thatch fluid path (`decorative_blocks:thatch`, unified `FlowingFluid` in 26.4.1).
+pub const THATCH_PATH: str = "thatch"
+
+/// Standalone blockstate copy tool item path (`decorative_blocks:blockstate_copy_item`).
+pub const BLOCKSTATE_COPY_ITEM_PATH: str = "blockstate_copy_item"
+
+/// Save blob key for the persisted `MCP1` component intern table (`DBMT` v1).
+pub const SAVE_KEY_META: u64 = 0x4442_4C4B_5F4D_3031u64
+
+/// `MCP1` component key storing a copied canonical blockstate string on `blockstate_copy_item`.
+pub const COMP_KEY_BLOCKSTATE_CLIP: str = "decorative_blocks:blockstate"
+
+/// Vanilla `MCP1` component key for `DataComponents.BLOCK_STATE` (named-root NBT compound).
+pub const COMP_KEY_MC_BLOCK_STATE: str = "minecraft:block_state"
+
+/// Config key mirroring upstream `decorative_blocks:disableThatch` (default `false`).
+pub const CFG_KEY_DISABLE_THATCH: str = "decorativeblocks.disable_thatch"
+
+/// Number of upstream wood types (1.20.4 `VanillaWoodTypes.VANILLA`).
+pub const WOOD_COUNT: u64 = 11u64
+
+/// Number of upstream beam blocks (bamboo has no beam in upstream 5.0.2).
+pub const BEAM_COUNT: u64 = 10u64
+
+/// Number of currently registered blocks (54 of 55; `thatch` waits on `DB-GAP-01`).
+pub const REGISTERED_BLOCK_COUNT: u64 = 54u64
+
+/// Number of registered items (52 block items + `blockstate_copy_item`).
+pub const REGISTERED_ITEM_COUNT: u64 = 53u64
+
+/// Number of items placed in `decorative_blocks:general` (`blockstate_copy_item` is hidden).
+pub const CREATIVE_TAB_ITEM_COUNT: u64 = 52u64
+
+/// Player offhand inventory slot index in Marrow's 41-slot player inventory.
+pub const PLAYER_OFFHAND_SLOT: u16 = 40u16
+
+/// Sentinel face value on `HOOK_ITEM_ACTION` indicating an in-air `Item.use` call.
+pub const FACE_IN_AIR: u8 = 255u8
+
+/// `EventContext.flags` bit 0: acting player is sneaking.
+pub const EV_FLAG_SNEAKING: u32 = 1u32 << 0u32
+
+/// `EventContext.flags` bit 1: offhand interaction.
+pub const EV_FLAG_OFFHAND: u32 = 1u32 << 1u32
+
+/// `EventContext.flags` bit 2: acting player is in Creative mode.
+pub const EV_FLAG_CREATIVE: u32 = 1u32 << 2u32
+
+/// `EventContext.flags` bit 3: `HOOK_BLOCK_BREAK` is post-commit (not pre-veto).
+pub const EV_FLAG_COMMITTED: u32 = 1u32 << 3u32
+
+/// Exact vanilla `MapColor.METAL` (`0xAARRGGBB`).
+pub const MAP_COLOR_METAL: u32 = 0xFFA7_A7A7u32
+
+/// Exact vanilla `MapColor.FIRE` (`0xAARRGGBB`).
+pub const MAP_COLOR_FIRE: u32 = 0xFFFF_0000u32
+
+/// Exact vanilla `MapColor.COLOR_CYAN` (`0xAARRGGBB`).
+pub const MAP_COLOR_CYAN: u32 = 0xFF4C_7F99u32
+
+/// Exact vanilla `MapColor.WOOD` (`0xAARRGGBB`).
+pub const MAP_COLOR_WOOD: u32 = 0xFF8F_7748u32
+
+/// Exact vanilla `MapColor.STONE` (`0xAARRGGBB`).
+pub const MAP_COLOR_STONE: u32 = 0xFF70_7070u32
+
+/// Exact vanilla `MapColor.DIRT` (`0xAARRGGBB`).
+pub const MAP_COLOR_DIRT: u32 = 0xFF97_6D4Du32
+
+/// Exact vanilla `MapColor.COLOR_YELLOW` (`0xAARRGGBB`).
+pub const MAP_COLOR_YELLOW: u32 = 0xFFE5_E533u32
+
+/// Upstream thatch fluid fog color (`0xAC8D08`) as opaque RGBA8.
+pub const THATCH_COLOR_RGBA: u32 = 0xAC8D_08FFu32
+
+/// Upstream thatch fluid density (`ForgeThatchFluid`).
+pub const THATCH_DENSITY: i32 = 200i32
+
+/// Upstream thatch fluid viscosity (`ForgeThatchFluid`).
+pub const THATCH_VISCOSITY: u32 = 2000u32
+
+/// Seat anchor Y offset inside the seat block (`DummyEntityForSitting.setSeatPos`).
+pub const SEAT_ENTITY_Y_OFFSET: f64 = 0.25f64
+
+/// Upstream `SeatBlock.isPlayerInRange` box size (`AABB.ofSize(center, 2, 2, 2)`).
+pub const SEAT_REACH_HALF_EXTENT: f64 = 1.0f64
+
+/// Upstream `SupportBlock` horizontal slab thickness in blocks (`3 / 16`).
+pub const SUPPORT_THICKNESS: f64 = 0.1875f64
+
+/// Upstream `SupportBlock` upper-slab bottom threshold in blocks (`13 / 16`).
+pub const SUPPORT_TOP_THRESHOLD: f64 = 0.8125f64
+
+/// All 11 vanilla wood types in upstream `VanillaWoodTypes.VANILLA` (5.0.2).
+@derive(Copy, Eq)
+pub enum WoodType {
+    /// Oak wood.
+    Oak
+    /// Spruce wood.
+    Spruce
+    /// Birch wood.
+    Birch
+    /// Jungle wood.
+    Jungle
+    /// Acacia wood.
+    Acacia
+    /// Dark oak wood.
+    DarkOak
+    /// Mangrove wood.
+    Mangrove
+    /// Cherry wood.
+    Cherry
+    /// Bamboo (palisade, seat, and support only; no beam in upstream).
+    Bamboo
+    /// Crimson nether wood (non-flammable).
+    Crimson
+    /// Warped nether wood (non-flammable).
+    Warped
+}
+
+/// Horizontal cardinal facing matching Minecraft `Direction.get3DDataValue()`.
+@derive(Copy, Eq)
+pub enum Facing {
+    /// North (`-Z`, 3D data value `2`).
+    North
+    /// South (`+Z`, 3D data value `3`).
+    South
+    /// West (`-X`, 3D data value `4`).
+    West
+    /// East (`+X`, 3D data value `5`).
+    East
+}
+
+/// Upstream `SupportFaceShape` enum values in canonical `MBSP` declaration order.
+@derive(Copy, Eq)
+pub enum SupportShape {
+    /// Full 16-pixel-wide support face (index `0`).
+    Big
+    /// Narrow 8-pixel-wide support face (index `1`).
+    Small
+    /// Hidden support face (index `2`).
+    Hidden
+}
+
+/// High-level classification of every registered `decorative_blocks` block.
+@derive(Copy, Eq)
+pub enum DbBlockKind {
+    /// `decorative_blocks:bonfire`.
+    Bonfire
+    /// `decorative_blocks:soul_bonfire`.
+    SoulBonfire
+    /// `decorative_blocks:chandelier`.
+    Chandelier
+    /// `decorative_blocks:soul_chandelier`.
+    SoulChandelier
+    /// `decorative_blocks:brazier`.
+    Brazier
+    /// `decorative_blocks:soul_brazier`.
+    SoulBrazier
+    /// `decorative_blocks:bar_panel`.
+    BarPanel
+    /// `decorative_blocks:lattice`.
+    Lattice
+    /// `decorative_blocks:chain` (Big Chain).
+    Chain
+    /// `decorative_blocks:stone_pillar`.
+    StonePillar
+    /// `decorative_blocks:rocky_dirt`.
+    RockyDirt
+    /// `decorative_blocks:<wood>_beam`.
+    Beam {
+        /// Wood type (never `.Bamboo`).
+        wood: WoodType
+    }
+    /// `decorative_blocks:<wood>_palisade`.
+    Palisade {
+        /// Wood type.
+        wood: WoodType
+    }
+    /// `decorative_blocks:<wood>_seat`.
+    Seat {
+        /// Wood type.
+        wood: WoodType
+    }
+    /// `decorative_blocks:<wood>_support`.
+    Support {
+        /// Wood type.
+        wood: WoodType
+    }
+}
+
+/// Returns all 11 upstream wood types in deterministic display order.
+@budget(max_heap_allocs: 0)
+pub fn all_woods() -> [WoodType; 11] {
+    [
+        .Oak,
+        .Spruce,
+        .Birch,
+        .Jungle,
+        .Acacia,
+        .DarkOak,
+        .Mangrove,
+        .Cherry,
+        .Bamboo,
+        .Crimson,
+        .Warped,
+    ]
+}
+
+/// Returns all 4 horizontal cardinal facings.
+@budget(max_heap_allocs: 0)
+pub fn all_facings() -> [Facing; 4] {
+    [.North, .South, .West, .East]
+}
+
+/// Returns the lowercase wood prefix used in block and item IDs.
+@budget(max_heap_allocs: 0)
+pub fn wood_name(w: WoodType) -> str {
+    match w {
+        .Oak => "oak",
+        .Spruce => "spruce",
+        .Birch => "birch",
+        .Jungle => "jungle",
+        .Acacia => "acacia",
+        .DarkOak => "dark_oak",
+        .Mangrove => "mangrove",
+        .Cherry => "cherry",
+        .Bamboo => "bamboo",
+        .Crimson => "crimson",
+        .Warped => "warped",
+    }
+}
+
+/// Returns `true` for non-flammable nether wood types (`crimson`, `warped`).
+@budget(max_heap_allocs: 0)
+pub fn is_nether_wood(w: WoodType) -> bool {
+    w == .Crimson || w == .Warped
+}
+
+/// Returns `true` if upstream registers a `<wood>_beam` block (all except `bamboo`).
+@budget(max_heap_allocs: 0)
+pub fn wood_has_beam(w: WoodType) -> bool {
+    w != .Bamboo
+}
+
+/// Returns the exact vanilla `Blocks.<WOOD>_PLANKS.defaultMapColor()` as `0xAARRGGBB`.
+@budget(max_heap_allocs: 0)
+pub fn wood_map_color(w: WoodType) -> u32 {
+    match w {
+        .Oak => 0xFF8F_7748u32,      // MapColor.WOOD
+        .Spruce => 0xFF81_5631u32,   // MapColor.PODZOL
+        .Birch => 0xFFF7_E9A3u32,    // MapColor.SAND
+        .Jungle => 0xFF97_6D4Du32,   // MapColor.DIRT
+        .Acacia => 0xFFD8_7F33u32,   // MapColor.COLOR_ORANGE
+        .DarkOak => 0xFF66_4C33u32,  // MapColor.COLOR_BROWN
+        .Mangrove => 0xFF99_3333u32, // MapColor.COLOR_RED
+        .Cherry => 0xFFD1_B1A1u32,   // MapColor.TERRACOTTA_WHITE
+        .Bamboo => 0xFFE5_E533u32,   // MapColor.COLOR_YELLOW
+        .Crimson => 0xFF94_3F61u32,  // MapColor.CRIMSON_STEM
+        .Warped => 0xFF3A_8E8Cu32,   // MapColor.WARPED_STEM
+    }
+}
+
+/// Returns the `<wood>_beam` path string.
+@budget(max_heap_allocs: 0)
+pub fn beam_path(w: WoodType) -> str {
+    match w {
+        .Oak => "oak_beam",
+        .Spruce => "spruce_beam",
+        .Birch => "birch_beam",
+        .Jungle => "jungle_beam",
+        .Acacia => "acacia_beam",
+        .DarkOak => "dark_oak_beam",
+        .Mangrove => "mangrove_beam",
+        .Cherry => "cherry_beam",
+        .Bamboo => "",
+        .Crimson => "crimson_beam",
+        .Warped => "warped_beam",
+    }
+}
+
+/// Returns the `<wood>_palisade` path string.
+@budget(max_heap_allocs: 0)
+pub fn palisade_path(w: WoodType) -> str {
+    match w {
+        .Oak => "oak_palisade",
+        .Spruce => "spruce_palisade",
+        .Birch => "birch_palisade",
+        .Jungle => "jungle_palisade",
+        .Acacia => "acacia_palisade",
+        .DarkOak => "dark_oak_palisade",
+        .Mangrove => "mangrove_palisade",
+        .Cherry => "cherry_palisade",
+        .Bamboo => "bamboo_palisade",
+        .Crimson => "crimson_palisade",
+        .Warped => "warped_palisade",
+    }
+}
+
+/// Returns the `<wood>_seat` path string.
+@budget(max_heap_allocs: 0)
+pub fn seat_path(w: WoodType) -> str {
+    match w {
+        .Oak => "oak_seat",
+        .Spruce => "spruce_seat",
+        .Birch => "birch_seat",
+        .Jungle => "jungle_seat",
+        .Acacia => "acacia_seat",
+        .DarkOak => "dark_oak_seat",
+        .Mangrove => "mangrove_seat",
+        .Cherry => "cherry_seat",
+        .Bamboo => "bamboo_seat",
+        .Crimson => "crimson_seat",
+        .Warped => "warped_seat",
+    }
+}
+
+/// Returns the `<wood>_support` path string.
+@budget(max_heap_allocs: 0)
+pub fn support_path(w: WoodType) -> str {
+    match w {
+        .Oak => "oak_support",
+        .Spruce => "spruce_support",
+        .Birch => "birch_support",
+        .Jungle => "jungle_support",
+        .Acacia => "acacia_support",
+        .DarkOak => "dark_oak_support",
+        .Mangrove => "mangrove_support",
+        .Cherry => "cherry_support",
+        .Bamboo => "bamboo_support",
+        .Crimson => "crimson_support",
+        .Warped => "warped_support",
+    }
+}
+
+/// Returns the upstream `FireBlock` `(ignite_odds, burn_odds)` for `kind` (`(0, 0)` if non-flammable).
+@budget(max_heap_allocs: 0)
+pub fn block_flammability(kind: DbBlockKind) -> (u16, u16) {
+    match kind {
+        .Lattice => (5u16, 20u16),
+        .Beam { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
+        .Palisade { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
+        .Seat { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
+        .Support { wood } => if is_nether_wood(wood) { (0u16, 0u16) } else { (5u16, 20u16) },
+        _ => (0u16, 0u16),
+    }
+}
+
+/// Returns the upstream furnace fuel burn time in ticks for `kind` (`0` if not a fuel).
+@budget(max_heap_allocs: 0)
+pub fn block_fuel_burn_ticks(kind: DbBlockKind) -> u32 {
+    match kind {
+        .Chandelier => 1600u32,
+        .SoulChandelier => 1600u32,
+        .Lattice => 100u32,
+        .Beam { wood } => if is_nether_wood(wood) { 0u32 } else { 300u32 },
+        .Palisade { wood } => if is_nether_wood(wood) { 0u32 } else { 300u32 },
+        .Seat { wood } => if is_nether_wood(wood) { 0u32 } else { 300u32 },
+        .Support { wood } => if is_nether_wood(wood) { 0u32 } else { 300u32 },
+        _ => 0u32,
+    }
+}
+
+/// Returns the Minecraft `Direction.get3DDataValue()` (`2..=5`) for `f`.
+@budget(max_heap_allocs: 0)
+pub fn facing_to_3d(f: Facing) -> u8 {
+    match f {
+        .North => content.FACE_NORTH,
+        .South => content.FACE_SOUTH,
+        .West => content.FACE_WEST,
+        .East => content.FACE_EAST,
+    }
+}
+
+/// Converts a Minecraft 3D face index (`2..=5`) to `Facing`.
+@budget(max_heap_allocs: 0)
+pub fn facing_from_3d(face: u8) -> Option<Facing> {
+    if face == content.FACE_NORTH { .Some(.North) }
+    else if face == content.FACE_SOUTH { .Some(.South) }
+    else if face == content.FACE_WEST { .Some(.West) }
+    else if face == content.FACE_EAST { .Some(.East) }
+    else { .None }
+}
+
+/// Returns the serialized lowercase name for `f`.
+@budget(max_heap_allocs: 0)
+pub fn facing_name(f: Facing) -> str {
+    match f {
+        .North => "north",
+        .South => "south",
+        .West => "west",
+        .East => "east",
+    }
+}
+
+/// Parses a lowercase cardinal facing string.
+@budget(max_heap_allocs: 0)
+pub fn facing_parse(s: str) -> Option<Facing> {
+    if s == "north" { .Some(.North) }
+    else if s == "south" { .Some(.South) }
+    else if s == "west" { .Some(.West) }
+    else if s == "east" { .Some(.East) }
+    else { .None }
+}
+
+/// Returns `Direction.getClockWise()` (matching `SeatBlock` side-face placement).
+@budget(max_heap_allocs: 0)
+pub fn facing_clockwise(f: Facing) -> Facing {
+    match f {
+        .North => .East,
+        .East => .South,
+        .South => .West,
+        .West => .North,
+    }
+}
+
+/// Returns the `MBSP` enum ordinal (`0..=2`) for `s`.
+@budget(max_heap_allocs: 0)
+pub fn support_shape_index(s: SupportShape) -> u16 {
+    match s {
+        .Big => 0u16,
+        .Small => 1u16,
+        .Hidden => 2u16,
+    }
+}
+
+/// Converts an `MBSP` enum ordinal (`0..=2`) to `SupportShape`.
+@budget(max_heap_allocs: 0)
+pub fn support_shape_from_index(idx: u16) -> Option<SupportShape> {
+    if idx == 0u16 { .Some(.Big) }
+    else if idx == 1u16 { .Some(.Small) }
+    else if idx == 2u16 { .Some(.Hidden) }
+    else { .None }
+}
+
+/// Returns the serialized lowercase name for `s`.
+@budget(max_heap_allocs: 0)
+pub fn support_shape_name(s: SupportShape) -> str {
+    match s {
+        .Big => "big",
+        .Small => "small",
+        .Hidden => "hidden",
+    }
+}
+
+/// Parses a lowercase `SupportFaceShape` string.
+@budget(max_heap_allocs: 0)
+pub fn support_shape_parse(s: str) -> Option<SupportShape> {
+    if s == "big" { .Some(.Big) }
+    else if s == "small" { .Some(.Small) }
+    else if s == "hidden" { .Some(.Hidden) }
+    else { .None }
+}
+
+/// Matches upstream `SupportFaceShape.getSwitched()` (`big <-> small`, `hidden -> hidden`).
+@budget(max_heap_allocs: 0)
+pub fn support_shape_switched(s: SupportShape) -> SupportShape {
+    match s {
+        .Big => .Small,
+        .Small => .Big,
+        .Hidden => .Hidden,
+    }
+}
+
+/// Computes `xxh64("decorative_blocks:<path>", 0)` without heap allocation.
+@budget(max_heap_allocs: 0)
+pub fn db_hash(path: str) -> u64 {
+    content.id_hash(DB_NS, path)
+}
+
+/// Computes `xxh64("minecraft:<path>", 0)` without heap allocation.
+@budget(max_heap_allocs: 0)
+pub fn mc_hash(path: str) -> u64 {
+    content.id_hash(MC_NS, path)
+}
+
+/// Classifies a canonical `xxh64("ns:path", 0)` block hash into `DbBlockKind`.
+@budget(max_heap_allocs: 0)
+pub fn classify_block_hash(h: u64) -> Option<DbBlockKind> {
+    if h == 0u64 {
+        return .None
+    }
+    if h == db_hash("bonfire") { return .Some(.Bonfire) }
+    if h == db_hash("soul_bonfire") { return .Some(.SoulBonfire) }
+    if h == db_hash("chandelier") { return .Some(.Chandelier) }
+    if h == db_hash("soul_chandelier") { return .Some(.SoulChandelier) }
+    if h == db_hash("brazier") { return .Some(.Brazier) }
+    if h == db_hash("soul_brazier") { return .Some(.SoulBrazier) }
+    if h == db_hash("bar_panel") { return .Some(.BarPanel) }
+    if h == db_hash("lattice") { return .Some(.Lattice) }
+    if h == db_hash("chain") { return .Some(.Chain) }
+    if h == db_hash("stone_pillar") { return .Some(.StonePillar) }
+    if h == db_hash("rocky_dirt") { return .Some(.RockyDirt) }
+    let woods: [WoodType; 11] = all_woods()
+    let i: u64 = 0u64
+    while i < WOOD_COUNT {
+        let w: WoodType = woods[i]
+        if wood_has_beam(w) && h == db_hash(beam_path(w)) {
+            return .Some(.Beam { wood: w })
+        }
+        if h == db_hash(palisade_path(w)) {
+            return .Some(.Palisade { wood: w })
+        }
+        if h == db_hash(seat_path(w)) {
+            return .Some(.Seat { wood: w })
+        }
+        if h == db_hash(support_path(w)) {
+            return .Some(.Support { wood: w })
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Returns the `decorative_blocks` path for `kind`.
+@budget(max_heap_allocs: 0)
+pub fn block_kind_path(kind: DbBlockKind) -> str {
+    match kind {
+        .Bonfire => "bonfire",
+        .SoulBonfire => "soul_bonfire",
+        .Chandelier => "chandelier",
+        .SoulChandelier => "soul_chandelier",
+        .Brazier => "brazier",
+        .SoulBrazier => "soul_brazier",
+        .BarPanel => "bar_panel",
+        .Lattice => "lattice",
+        .Chain => "chain",
+        .StonePillar => "stone_pillar",
+        .RockyDirt => "rocky_dirt",
+        .Beam { wood } => beam_path(wood),
+        .Palisade { wood } => palisade_path(wood),
+        .Seat { wood } => seat_path(wood),
+        .Support { wood } => support_path(wood),
+    }
+}
+
+/// Maps a vanilla 26.4.1 lantern item hash (`#minecraft:lanterns`) to its hanging blockstate name.
+@budget(max_heap_allocs: 0)
+pub fn lantern_hanging_state_name(item_hash: u64) -> Option<str> {
+    if item_hash == mc_hash("lantern") {
+        .Some("minecraft:lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("soul_lantern") {
+        .Some("minecraft:soul_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("copper_lantern") {
+        .Some("minecraft:copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("exposed_copper_lantern") {
+        .Some("minecraft:exposed_copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("weathered_copper_lantern") {
+        .Some("minecraft:weathered_copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("oxidized_copper_lantern") {
+        .Some("minecraft:oxidized_copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("waxed_copper_lantern") {
+        .Some("minecraft:waxed_copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("waxed_exposed_copper_lantern") {
+        .Some("minecraft:waxed_exposed_copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("waxed_weathered_copper_lantern") {
+        .Some("minecraft:waxed_weathered_copper_lantern[hanging=true,waterlogged=false]")
+    } else if item_hash == mc_hash("waxed_oxidized_copper_lantern") {
+        .Some("minecraft:waxed_oxidized_copper_lantern[hanging=true,waterlogged=false]")
+    } else {
+        .None
+    }
+}
+
+/// Returns `true` if `item_hash` is a vanilla 26.4.1 shovel (fallback when tags are empty in unit tests).
+@budget(max_heap_allocs: 0)
+pub fn is_vanilla_shovel_hash(item_hash: u64) -> bool {
+    item_hash == mc_hash("wooden_shovel")
+        || item_hash == mc_hash("stone_shovel")
+        || item_hash == mc_hash("copper_shovel")
+        || item_hash == mc_hash("iron_shovel")
+        || item_hash == mc_hash("golden_shovel")
+        || item_hash == mc_hash("diamond_shovel")
+        || item_hash == mc_hash("netherite_shovel")
+}
+
+/// Returns `true` if `item_hash` is a vanilla 26.4.1 axe.
+@budget(max_heap_allocs: 0)
+pub fn is_vanilla_axe_hash(item_hash: u64) -> bool {
+    item_hash == mc_hash("wooden_axe")
+        || item_hash == mc_hash("stone_axe")
+        || item_hash == mc_hash("copper_axe")
+        || item_hash == mc_hash("iron_axe")
+        || item_hash == mc_hash("golden_axe")
+        || item_hash == mc_hash("diamond_axe")
+        || item_hash == mc_hash("netherite_axe")
+}
+
+/// Returns `true` if `base_id` is a vanilla 26.4.1 lantern block ID.
+@budget(max_heap_allocs: 0)
+pub fn is_lantern_block_id(base_id: str) -> bool {
+    base_id == "minecraft:lantern"
+        || base_id == "minecraft:soul_lantern"
+        || base_id == "minecraft:copper_lantern"
+        || base_id == "minecraft:exposed_copper_lantern"
+        || base_id == "minecraft:weathered_copper_lantern"
+        || base_id == "minecraft:oxidized_copper_lantern"
+        || base_id == "minecraft:waxed_copper_lantern"
+        || base_id == "minecraft:waxed_exposed_copper_lantern"
+        || base_id == "minecraft:waxed_weathered_copper_lantern"
+        || base_id == "minecraft:waxed_oxidized_copper_lantern"
+}
+
+/// Builds a `marrow.StackHandle` carrying a canonical 64-bit item hash and `meta_id` in `aux_val`.
+@budget(max_heap_allocs: 0)
+pub fn make_slot_stack(full_item_hash: u64, amount: i64, meta_id: u32) -> marrow.StackHandle {
+    if full_item_hash == 0u64 || amount <= 0i64 {
+        return marrow.stack_handle_empty()
+    }
+    marrow.StackHandle {
+        key: resource.key_from_bits(full_item_hash)
+        amount
+        aux_val: meta_id.to_u64()
+    }
+}
+
+/// Extracts the interned `meta_id` from a mirrored `marrow.StackHandle` (`aux_val` low 32 bits).
+@budget(max_heap_allocs: 0)
+pub fn stack_meta_id(sh: marrow.StackHandle) -> u32 {
+    (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+}
+
+/// Converts a live player entity ID (`u32`) to Marrow's `ai.EntityId` (`(1 << 32) | id`).
+@budget(max_heap_allocs: 0)
+pub fn live_player_entity_id(player_id: u32) -> ai.EntityId {
+    if player_id == 0u32 {
+        ai.ENTITY_NULL
+    } else {
+        ai.EntityId { bits: (1u64 << 32u64) | player_id.to_u64() }
+    }
+}

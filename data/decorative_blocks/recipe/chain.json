@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "#": "minecraft:iron_nugget",
+    "i": "minecraft:iron_ingot"
+  },
+  "pattern": [
+    "##",
+    "ii",
+    "##"
+  ],
+  "result": {
+    "id": "decorative_blocks:chain",
+    "count": 4
+  }
+}
