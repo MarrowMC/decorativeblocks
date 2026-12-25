@@ -6,15 +6,19 @@ namespace decorativeblocks
 // Registers:
 // - 10 `TBL_STATE_PROP` custom properties (`north`, `east`, `south`, `west`,
 //   `occupied`, `attached`, `post`, `up`, `horizontal`, `vertical`)
-// - 54 blocks (11 standalone + 10 beams + 11 palisades + 11 seats + 11 supports)
-//   with exact `MSH2` outline/collision/raycast shapes, `MBLB` bases, and `MapColor`s.
-//   (`decorative_blocks:thatch` `LiquidBlock` is NOT registered as a fake solid block;
-//   it awaits `DB-GAP-01` custom `FlowingFluid` + `LiquidBlock` host wiring.)
-// - 1 `TBL_FLUID` entry (`decorative_blocks:thatch`, declarative metadata for `DB-GAP-01`)
-// - 53 items (52 block items in `decorative_blocks:general` linked by `id_hash`,
-//   plus `blockstate_copy_item` hidden from creative tabs matching upstream)
-// - 1 entity (`decorative_blocks:dummy_entity`, non-saveable rideable seat anchor)
-// - 1 creative tab (`decorative_blocks:general`, icon `decorative_blocks:brazier`)
+// - 54 `TBL_BLOCK` blocks (11 standalone + 10 beams + 11 palisades + 11 seats + 11 supports)
+//   with exact `MSH2` outline/collision/raycast shapes, `MBLB` bases, `BlockSound` presets,
+//   `MBLX` block extras (flammability, `PushReaction`, `BlockSetType.IRON`, `DEFAULT_LIT`,
+//   `WATER_EXTINGUISHES`, `PROJECTILE_RELIGHT`, `BURNING_PATH`, `NOT_PATHFINDABLE`,
+//   `PROPAGATES_SKYLIGHT`, `SUPPORT_STURDY_BELOW`, `ENTITY_INSIDE`/`STEP_ON`/`NEIGHBOR`/`RANDOM_TICKS`),
+//   and exact `MapColor`s.
+// - 1 `TBL_FLUID` + `MFLX` v1 (`decorative_blocks:thatch`), which registers the unified 26.4.1
+//   `MarrowFlowingFluid` AND the 55th block (`MarrowLiquidBlock` `decorative_blocks:thatch`).
+// - 53 items (52 block items in `decorative_blocks:general` linked by `id_hash`, with `MITX`
+//   `COOKING_FUEL` burn times, plus `blockstate_copy_item` hidden from creative tabs).
+// - 1 non-living, `noPhysics`, invulnerable, non-saveable seat anchor entity (`dummy_entity`).
+// - 1 custom boolean game rule (`decorative_blocks:disable_thatch`, `MISC`, default `false`).
+// - 1 creative tab (`decorative_blocks:general`, icon `decorative_blocks:brazier`).
 
 priv fn mk_block_def(
     hardness: f32,
@@ -70,6 +74,43 @@ priv fn mk_block_item_def(ordinal: u32, flags: u32) -> content.ItemDef {
         block_id: ordinal
         model_id: ordinal
         tab_id: content.CREATIVE_TAB_UNASSIGNED
+    }
+}
+
+priv fn set_fuel(mut pack: content.ContentPackBuilder, path: str, burn_ticks: u32) {
+    if burn_ticks == 0u32 {
+        return
+    }
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.fuel_burn_ticks = burn_ticks
+    let _: bool = pack.set_item_extras(DB_NS, path, ex)
+}
+
+priv fn set_extras(
+    mut pack: content.ContentPackBuilder,
+    path: str,
+    flags: u32,
+    push_reaction: u8,
+    support_rule: u8,
+    fire_ignite: u16,
+    fire_burn: u16,
+) {
+    let ex: content.BlockExtras = content.block_extras_default()
+    ex.flags = flags
+    ex.push_reaction = push_reaction
+    ex.support_rule = support_rule
+    ex.fire_ignite = fire_ignite
+    ex.fire_burn = fire_burn
+    let _: bool = pack.set_block_extras(DB_NS, path, ex)
+}
+
+priv fn set_wood_extras(mut pack: content.ContentPackBuilder, path: str, w: WoodType, base_flags: u32) {
+    let nether: bool = is_nether_wood(w)
+    let flags: u32 = if nether { base_flags } else { base_flags | content.MBLX_IGNITED_BY_LAVA }
+    let ign: u16 = if nether { 0u16 } else { 5u16 }
+    let brn: u16 = if nether { 0u16 } else { 20u16 }
+    if flags != 0u32 || ign != 0u16 || brn != 0u16 {
+        set_extras(mut pack, path, flags, content.PUSH_DEFAULT, content.SUPPORT_NONE, ign, brn)
     }
 }
 
@@ -241,15 +282,18 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         | content.BLK_SUB_BOX_SHAPE
         | content.BLK_TICKLESS
 
-    // Chandelier & Soul Chandelier (light 15 / 11, strength 0.3, noCollision, replaceable).
+    // Chandelier & Soul Chandelier (light 15 / 11, strength 0.3, wood sound, PushReaction.POPPED, fuel 1600).
     let chand_box: [content.QuarterBox; 1] = chandelier_outline_box()
     pack.add_block_with_shape(
         DB_NS, "chandelier",
         mk_block_def(0.3f32, 0.3f32, 15u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, 0u32, ord),
         mk_bounds(2u8, 0u8, 2u8, 14u8, 12u8, 14u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "chandelier", .Wood)
+    set_extras(mut pack, "chandelier", content.MBLX_RANDOM_TICKS, content.PUSH_POPPED, content.SUPPORT_NONE, 0u16, 0u16)
     set_split_channels(mut pack, "chandelier", content.MSH2_STATE_DEFAULT, chand_box, empty_boxes)
     pack.add_item_in_tab(DB_NS, "chandelier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    set_fuel(mut pack, "chandelier", 1600u32)
     ord += 1u32
 
     pack.add_block_with_shape(
@@ -257,19 +301,33 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         mk_block_def(0.3f32, 0.3f32, 11u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, 0u32, ord),
         mk_bounds(2u8, 0u8, 2u8, 14u8, 12u8, 14u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "soul_chandelier", .Wood)
+    set_extras(mut pack, "soul_chandelier", content.MBLX_RANDOM_TICKS, content.PUSH_POPPED, content.SUPPORT_NONE, 0u16, 0u16)
     set_split_channels(mut pack, "soul_chandelier", content.MSH2_STATE_DEFAULT, chand_box, empty_boxes)
     pack.add_item_in_tab(DB_NS, "soul_chandelier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    set_fuel(mut pack, "soul_chandelier", 1600u32)
     ord += 1u32
 
-    // Brazier & Soul Brazier (light 15 / 10 when lit, strength 3.0, pickaxe, waterloggable).
+    // Brazier & Soul Brazier (default lit=true, light 15 / 10, strength 3.0, metal sound, water-extinguish, projectile-relight).
     let braz_out: [content.QuarterBox; 1] = brazier_outline_box()
     let braz_col: [content.QuarterBox; 1] = brazier_collision_box()
     let braz_bits: u16 = content.STATE_LIT | content.STATE_WATERLOGGED
+    let braz_mblx: u32 = content.MBLX_DEFAULT_LIT
+        | content.MBLX_NOT_PATHFINDABLE
+        | content.MBLX_BURNING_PATH
+        | content.MBLX_ENTITY_INSIDE_EVENT
+        | content.MBLX_STEP_ON_EVENT
+        | content.MBLX_WATER_EXTINGUISHES
+        | content.MBLX_PROJECTILE_RELIGHT
+        | content.MBLX_RANDOM_TICKS
+
     pack.add_block_with_shape(
         DB_NS, "brazier",
         mk_block_def(3.0f32, 3.0f32, 15u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, wl_sub_flags, braz_bits, MAP_COLOR_METAL, ord),
         mk_bounds(2u8, 0u8, 2u8, 14u8, 14u8, 14u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "brazier", .Metal)
+    set_extras(mut pack, "brazier", braz_mblx, content.PUSH_DEFAULT, content.SUPPORT_NONE, 0u16, 0u16)
     set_split_channels(mut pack, "brazier", content.MSH2_STATE_DEFAULT, braz_out, braz_col)
     pack.add_item_in_tab(DB_NS, "brazier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
     ord += 1u32
@@ -279,6 +337,8 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         mk_block_def(3.0f32, 3.0f32, 10u8, content.TOOL_PICKAXE, content.RENDER_CUTOUT, wl_sub_flags, braz_bits, MAP_COLOR_METAL, ord),
         mk_bounds(2u8, 0u8, 2u8, 14u8, 14u8, 14u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "soul_brazier", .Metal)
+    set_extras(mut pack, "soul_brazier", braz_mblx, content.PUSH_DEFAULT, content.SUPPORT_NONE, 0u16, 0u16)
     set_split_channels(mut pack, "soul_brazier", content.MSH2_STATE_DEFAULT, braz_out, braz_col)
     pack.add_item_in_tab(DB_NS, "soul_brazier", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
     ord += 1u32
@@ -290,6 +350,8 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         .Trapdoor,
         content.BLOCK_BASE_FLAG_NO_DEFAULT_TAGS,
     )
+    let _: bool = pack.set_block_sound(DB_NS, "bar_panel", .Metal)
+    set_extras(mut pack, "bar_panel", content.MBLX_BLOCK_SET_IRON, content.PUSH_DEFAULT, content.SUPPORT_NONE, 0u16, 0u16)
     pack.add_item_in_tab(DB_NS, "bar_panel", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
     ord += 1u32
 
@@ -299,15 +361,20 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         .Trapdoor,
         content.BLOCK_BASE_FLAG_NO_DEFAULT_TAGS,
     )
+    let _: bool = pack.set_block_sound(DB_NS, "lattice", .Wood)
+    set_extras(mut pack, "lattice", 0u32, content.PUSH_DEFAULT, content.SUPPORT_NONE, 5u16, 20u16)
     pack.add_item_in_tab(DB_NS, "lattice", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+    set_fuel(mut pack, "lattice", 100u32)
     ord += 1u32
 
-    // Big Chain (axis x/y/z + waterlogged, strength 4.3, pickaxe, climbable via tag).
+    // Big Chain (axis x/y/z + waterlogged, strength 4.3, metal sound, climbable via tag, propagates skylight).
     pack.add_block_with_shape(
         DB_NS, "chain",
         mk_block_def(4.3f32, 4.3f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_AXIS | content.STATE_WATERLOGGED, MAP_COLOR_METAL, ord),
         mk_bounds(4u8, 0u8, 4u8, 12u8, 16u8, 12u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "chain", .Metal)
+    set_extras(mut pack, "chain", content.MBLX_PROPAGATES_SKYLIGHT, content.PUSH_DEFAULT, content.SUPPORT_NONE, 0u16, 0u16)
     set_split_channels(mut pack, "chain", content.MSH2_STATE_DEFAULT, chain_outline_box(AXIS_KEY_Y), chain_collision_box(AXIS_KEY_Y))
     set_split_channels(mut pack, "chain", AXIS_KEY_X, chain_outline_box(AXIS_KEY_X), chain_collision_box(AXIS_KEY_X))
     set_split_channels(mut pack, "chain", AXIS_KEY_Y, chain_outline_box(AXIS_KEY_Y), chain_collision_box(AXIS_KEY_Y))
@@ -315,40 +382,54 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
     pack.add_item_in_tab(DB_NS, "chain", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
     ord += 1u32
 
-    // Stone Pillar (waterlogged only, no axis in upstream `PillarBlock`, strength 1.5 / 6.5).
+    // Stone Pillar (waterlogged only, no axis in upstream `PillarBlock`, strength 1.5 / 6.5, stone sound).
     let pil_box: [content.QuarterBox; 1] = stone_pillar_box()
     pack.add_block_with_shape(
         DB_NS, "stone_pillar",
         mk_block_def(1.5f32, 6.5f32, 0u8, content.TOOL_PICKAXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_WATERLOGGED, MAP_COLOR_STONE, ord),
         mk_bounds(2u8, 0u8, 2u8, 14u8, 16u8, 14u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "stone_pillar", .Stone)
+    set_extras(mut pack, "stone_pillar", content.MBLX_NOT_PATHFINDABLE | content.MBLX_PROPAGATES_SKYLIGHT, content.PUSH_DEFAULT, content.SUPPORT_NONE, 0u16, 0u16)
     set_all_channels(mut pack, "stone_pillar", content.MSH2_STATE_DEFAULT, pil_box)
     pack.add_item_in_tab(DB_NS, "stone_pillar", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
     ord += 1u32
 
-    // Rocky Dirt (full opaque cube, strength 1.0 / 6.0, shovel).
+    // Rocky Dirt (full opaque cube, strength 1.0 / 6.0, gravel sound, shovel).
     pack.add_block(
         DB_NS, "rocky_dirt",
         mk_block_def(1.0f32, 6.0f32, 0u8, content.TOOL_SHOVEL, content.RENDER_SOLID, content.BLK_OPAQUE | content.BLK_TICKLESS, 0u16, MAP_COLOR_DIRT, ord),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "rocky_dirt", .Gravel)
     pack.add_item_in_tab(DB_NS, "rocky_dirt", mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
     ord += 1u32
 
-    // Bonfire & Soul Bonfire (no block item, light 15 / 14, strength 0, noCollision, replaceable, empty loot table).
+    // Bonfire & Soul Bonfire (no block item, light 15 / 14, strength 0, wool sound, sturdy below, left-click extinguish).
     let bon_box: [content.QuarterBox; 1] = bonfire_outline_box()
+    let bon_flags: u32 = no_col_flags | content.BLK_ATTACK_INTERACT
+    let bon_mblx: u32 = content.MBLX_BURNING_PATH
+        | content.MBLX_ENTITY_INSIDE_EVENT
+        | content.MBLX_WATER_EXTINGUISHES
+        | content.MBLX_NEIGHBOR_EVENT
+        | content.MBLX_RANDOM_TICKS
+
     pack.add_block_with_shape(
         DB_NS, "bonfire",
-        mk_block_def(0.0f32, 0.0f32, 15u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, MAP_COLOR_FIRE, ord),
+        mk_block_def(0.0f32, 0.0f32, 15u8, 0u16, content.RENDER_CUTOUT, bon_flags, 0u16, MAP_COLOR_FIRE, ord),
         mk_bounds(0u8, 0u8, 0u8, 16u8, 2u8, 16u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "bonfire", .Wool)
+    set_extras(mut pack, "bonfire", bon_mblx, content.PUSH_POPPED, content.SUPPORT_STURDY_BELOW, 0u16, 0u16)
     set_split_channels(mut pack, "bonfire", content.MSH2_STATE_DEFAULT, bon_box, empty_boxes)
     ord += 1u32
 
     pack.add_block_with_shape(
         DB_NS, "soul_bonfire",
-        mk_block_def(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, no_col_flags, 0u16, MAP_COLOR_CYAN, ord),
+        mk_block_def(0.0f32, 0.0f32, 14u8, 0u16, content.RENDER_CUTOUT, bon_flags, 0u16, MAP_COLOR_CYAN, ord),
         mk_bounds(0u8, 0u8, 0u8, 16u8, 2u8, 16u8),
     )
+    let _: bool = pack.set_block_sound(DB_NS, "soul_bonfire", .Wool)
+    set_extras(mut pack, "soul_bonfire", bon_mblx, content.PUSH_POPPED, content.SUPPORT_STURDY_BELOW, 0u16, 0u16)
     set_split_channels(mut pack, "soul_bonfire", content.MSH2_STATE_DEFAULT, bon_box, empty_boxes)
     ord += 1u32
 
@@ -370,7 +451,10 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
                 .Pillar,
                 content.BLOCK_BASE_FLAG_NO_DEFAULT_TAGS,
             )
+            let _: bool = pack.set_block_sound(DB_NS, p, wood_block_sound(w))
+            set_wood_extras(mut pack, p, w, 0u32)
             pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+            set_fuel(mut pack, p, if is_nether_wood(w) { 0u32 } else { 300u32 })
             ord += 1u32
         }
         i += 1u64
@@ -386,9 +470,12 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
             mk_block_def(1.2f32, 1.2f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_FACING | content.STATE_WATERLOGGED, wood_map_color(w), ord),
             mk_bounds(0u8, 4u8, 4u8, 16u8, 7u8, 12u8),
         )
+        let _: bool = pack.set_block_sound(DB_NS, p, wood_block_sound(w))
+        set_wood_extras(mut pack, p, w, content.MBLX_NOT_PATHFINDABLE | content.MBLX_PROPAGATES_SKYLIGHT | content.MBLX_NEIGHBOR_EVENT)
         let _: bool = pack.set_block_state_props(DB_NS, p, seat_props)
         register_seat_shapes(mut pack, p)
         pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, content.ITEM_STACKABLE_META), DB_NS, CREATIVE_TAB_PATH)
+        set_fuel(mut pack, p, if is_nether_wood(w) { 0u32 } else { 300u32 })
         ord += 1u32
         i += 1u64
     }
@@ -403,9 +490,12 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
             mk_block_def(1.2f32, 1.2f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_FACING | content.STATE_WATERLOGGED, wood_map_color(w), ord),
             mk_bounds(0u8, 0u8, 0u8, 16u8, 16u8, 16u8),
         )
+        let _: bool = pack.set_block_sound(DB_NS, p, wood_block_sound(w))
+        set_wood_extras(mut pack, p, w, content.MBLX_NOT_PATHFINDABLE | content.MBLX_PROPAGATES_SKYLIGHT)
         let _: bool = pack.set_block_state_props(DB_NS, p, sup_props)
         register_support_shapes(mut pack, p)
         pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, content.ITEM_STACKABLE_META), DB_NS, CREATIVE_TAB_PATH)
+        set_fuel(mut pack, p, if is_nether_wood(w) { 0u32 } else { 300u32 })
         ord += 1u32
         i += 1u64
     }
@@ -420,9 +510,12 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
             mk_block_def(2.0f32, 4.0f32, 0u8, content.TOOL_AXE, content.RENDER_SOLID, wl_sub_flags, content.STATE_WATERLOGGED, wood_map_color(w), ord),
             mk_bounds(5u8, 0u8, 5u8, 11u8, 16u8, 11u8),
         )
+        let _: bool = pack.set_block_sound(DB_NS, p, wood_block_sound(w))
+        set_wood_extras(mut pack, p, w, content.MBLX_NOT_PATHFINDABLE | content.MBLX_NEIGHBOR_EVENT)
         let _: bool = pack.set_block_state_props(DB_NS, p, pal_props)
         register_palisade_shapes(mut pack, p)
         pack.add_item_in_tab(DB_NS, p, mk_block_item_def(ord, 0u32), DB_NS, CREATIVE_TAB_PATH)
+        set_fuel(mut pack, p, if is_nether_wood(w) { 0u32 } else { 300u32 })
         ord += 1u32
         i += 1u64
     }
@@ -458,7 +551,7 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
         },
     )
 
-    // 4. Declarative `TBL_FLUID` metadata for `decorative_blocks:thatch` (host registration awaits `DB-GAP-01`).
+    // 4. `decorative_blocks:thatch` unified 26.4.1 `FlowingFluid` + paired 55th block (`MarrowLiquidBlock`).
     pack.add_fluid(
         DB_NS,
         THATCH_PATH,
@@ -479,8 +572,34 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
             tex_flow_id: 0u32
         },
     )
+    let fex: content.FluidExtras = content.fluid_extras_default()
+    fex.block_hash = 0u64
+    fex.bucket_hash = 0u64
+    fex.still_tex = "decorative_blocks:block/thatch_still"
+    fex.flow_tex = "decorative_blocks:block/thatch_flowing"
+    fex.overlay_tex = "decorative_blocks:block/thatch_still"
+    fex.flags = content.MFLX_RANDOM_TICK
+        | content.MFLX_NO_BUCKET_PICKUP
+        | content.MFLX_DRAPE_DOWN_ONLY
+        | content.MFLX_NO_TINT
+        | content.MFLX_NO_PUSH
+        | content.MFLX_ENTITY_INSIDE_EVENT
+    fex.slope_find_dist = 2u8
+    fex.drop_off = 4u8
+    fex.tick_delay = 8u16
+    fex.explosion_res = 100.0f32
+    fex.fall_dist_mult = THATCH_FALL_MULT
+    fex.fog_rgba = THATCH_COLOR_RGBA
+    fex.fog_start = THATCH_FOG_START
+    fex.fog_end = THATCH_FOG_END
+    fex.fire_ignite = 60u16
+    fex.fire_burn = 80u16
+    pack.set_fluid_extras(DB_NS, THATCH_PATH, fex)
 
-    // 5. Invisible non-saveable seat anchor entity (`decorative_blocks:dummy_entity`).
+    // 5. Custom boolean game rule `decorative_blocks:disable_thatch` (upstream `disableThatch`, default `false`).
+    pack.add_game_rule_bool(DB_NS, GAME_RULE_DISABLE_THATCH_PATH, content.GAME_RULE_CAT_MISC, false)
+
+    // 6. Invisible non-living, `noPhysics`, invulnerable, non-saveable seat anchor (`MarrowPlainEntity`).
     pack.add_entity(
         DB_NS,
         DUMMY_ENTITY_PATH,
@@ -498,7 +617,12 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
             tracking_range: 256u16
             update_interval: 20u8
             spawn_group: content.SPAWN_MISC
-            flags: content.ENT_RIDEABLE | content.ENT_NO_GRAVITY | content.ENT_FIRE_IMMUNE
+            flags: content.ENT_RIDEABLE
+                | content.ENT_NO_GRAVITY
+                | content.ENT_FIRE_IMMUNE
+                | content.ENT_NON_LIVING
+                | content.ENT_NO_PHYSICS
+                | content.ENT_INVULNERABLE
             model_id: 0u32
         },
     )
@@ -508,7 +632,7 @@ pub fn register_content(mut pack: content.ContentPackBuilder) {
     let seats: [content.EntitySeat; 1] = [content.entity_seat(0.0f32, 0.25f32, 0.0f32)]
     let _: bool = pack.set_entity_seats(DB_NS, DUMMY_ENTITY_PATH, seats, false)
 
-    // 6. Creative tab linked strictly by `id_hash` to `decorative_blocks:brazier`.
+    // 7. Creative tab linked strictly by `id_hash` to `decorative_blocks:brazier`.
     pack.add_creative_tab_with_icon(
         DB_NS,
         CREATIVE_TAB_PATH,

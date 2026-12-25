@@ -203,7 +203,7 @@ pub fn read_clipboard_patch(patch: component.ComponentPatch) -> Option<str> {
     .Some(format_block_state(ps))
 }
 
-priv fn read_u16_le(raw: [u8], mut pos: u64) -> Option<u16> {
+priv fn take_u16(raw: [u8], mut pos: u64) -> Option<u16> {
     if raw.len() - pos < 2u64 {
         return .None
     }
@@ -212,7 +212,7 @@ priv fn read_u16_le(raw: [u8], mut pos: u64) -> Option<u16> {
     .Some(v)
 }
 
-priv fn read_u32_le(raw: [u8], mut pos: u64) -> Option<u32> {
+priv fn take_u32(raw: [u8], mut pos: u64) -> Option<u32> {
     if raw.len() - pos < 4u64 {
         return .None
     }
@@ -269,13 +269,13 @@ pub fn decode_meta_save(raw: [u8]) -> Option<component.ComponentInternTable> {
         return .None
     }
     let pos: u64 = 0u64
-    let .Some(magic) = read_u32_le(body, mut pos) else { return .None }
-    let .Some(ver) = read_u16_le(body, mut pos) else { return .None }
-    let .Some(flags) = read_u16_le(body, mut pos) else { return .None }
+    let .Some(magic) = take_u32(body, mut pos) else { return .None }
+    let .Some(ver) = take_u16(body, mut pos) else { return .None }
+    let .Some(flags) = take_u16(body, mut pos) else { return .None }
     if magic != SAVE_META_MAGIC || ver != SAVE_META_VERSION || flags != 0u16 {
         return .None
     }
-    let .Some(cnt32) = read_u32_le(body, mut pos) else { return .None }
+    let .Some(cnt32) = take_u32(body, mut pos) else { return .None }
     let cnt: u64 = cnt32.to_u64()
     if cnt > SAVE_META_MAX_ENTRIES || (body.len() - pos) / 8u64 < cnt {
         return .None
@@ -284,8 +284,8 @@ pub fn decode_meta_save(raw: [u8]) -> Option<component.ComponentInternTable> {
     let prev_mid: u32 = 0u32
     let i: u64 = 0u64
     while i < cnt {
-        let .Some(mid) = read_u32_le(body, mut pos) else { return .None }
-        let .Some(plen32) = read_u32_le(body, mut pos) else { return .None }
+        let .Some(mid) = take_u32(body, mut pos) else { return .None }
+        let .Some(plen32) = take_u32(body, mut pos) else { return .None }
         let plen: u64 = plen32.to_u64()
         if mid < component.BLOOD_META_ID_MIN
             || mid > component.BLOOD_META_ID_MAX
@@ -311,4 +311,164 @@ pub fn decode_meta_save(raw: [u8]) -> Option<component.ComponentInternTable> {
         return .None
     }
     .Some(move tbl)
+}
+
+// ---------------------------------------------------------------------------
+// Raw-byte component helpers, look vector, and `DBEM` v1 emitter persistence
+// ---------------------------------------------------------------------------
+
+/// `DBEM` v1 magic bytes (`"DBEM"` little-endian).
+pub const SAVE_EMIT_MAGIC: u32 = 0x4D45_4244u32
+
+/// `DBEM` v1 format version.
+pub const SAVE_EMIT_VERSION: u16 = 1u16
+
+/// Maximum tracked ambient-particle emitter positions per world.
+pub const MAX_EMITTERS: u64 = 1024u64
+
+/// Maximum accepted `DBEM` v1 save blob size in bytes.
+pub const SAVE_EMIT_MAX_BYTES: u64 = 20u64 + MAX_EMITTERS * 16u64
+
+/// Emitter kind tag: `brazier`.
+pub const EMIT_BRAZIER: u8 = 1u8
+/// Emitter kind tag: `soul_brazier`.
+pub const EMIT_SOUL_BRAZIER: u8 = 2u8
+/// Emitter kind tag: `chandelier`.
+pub const EMIT_CHANDELIER: u8 = 3u8
+/// Emitter kind tag: `soul_chandelier`.
+pub const EMIT_SOUL_CHANDELIER: u8 = 4u8
+/// Emitter kind tag: `bonfire`.
+pub const EMIT_BONFIRE: u8 = 5u8
+/// Emitter kind tag: `soul_bonfire`.
+pub const EMIT_SOUL_BONFIRE: u8 = 6u8
+
+/// One tracked ambient-particle/sound emitter block coordinate.
+@derive(Copy, Eq)
+pub struct EmitterPos {
+    /// Dimension ID.
+    pub dim: i32
+    /// Block X coordinate.
+    pub x: i32
+    /// Block Y coordinate.
+    pub y: i32
+    /// Block Z coordinate.
+    pub z: i32
+    /// Last known `EMIT_*` kind (`0` when unset).
+    pub kind: u8
+}
+
+/// Maps a `DbBlockKind` to its `EMIT_*` byte (`0` when not an emitter).
+@budget(max_heap_allocs: 0)
+pub fn emitter_kind_of(kind: DbBlockKind) -> u8 {
+    match kind {
+        .Brazier => EMIT_BRAZIER,
+        .SoulBrazier => EMIT_SOUL_BRAZIER,
+        .Chandelier => EMIT_CHANDELIER,
+        .SoulChandelier => EMIT_SOUL_CHANDELIER,
+        .Bonfire => EMIT_BONFIRE,
+        .SoulBonfire => EMIT_SOUL_BONFIRE,
+        _ => 0u8,
+    }
+}
+
+/// Validates and canonicalizes a raw UTF-8 `decorative_blocks:blockstate` component payload.
+pub fn decode_clipboard_bytes(raw: [u8]) -> Option<str> {
+    if raw.is_empty() || raw.len() > MAX_STATE_NAME_BYTES {
+        return .None
+    }
+    let s_opt: Option<str> = try { .Some(std.text.from_utf8_slice(raw)?) } catch {
+        std.Malformed { .. } => .None,
+    }
+    let .Some(s) = s_opt else { return .None }
+    let .Some(ps) = parse_block_state(s) else { return .None }
+    if !is_copyable_state(ps) {
+        return .None
+    }
+    .Some(format_block_state(ps))
+}
+
+/// Converts a canonical `"ns:path"` block ID to its vanilla translation key `"block.ns.path"`.
+pub fn block_description_key(base_id: str) -> str {
+    let out: str = "block."
+    let dotted: str = base_id.replace(":", ".")
+    let clean: str = dotted.replace("/", ".")
+    out.push(clean)
+    out
+}
+
+/// Computes a unit Minecraft look direction vector from `(yaw_deg, pitch_deg)`.
+@budget(max_heap_allocs: 0)
+pub fn look_dir_from_yaw_pitch(yaw_deg: f32, pitch_deg: f32) -> Option<marrow.Vec3d> {
+    if !std.f32.is_finite(yaw_deg) || !std.f32.is_finite(pitch_deg) {
+        return .None
+    }
+    let deg2rad: f64 = 0.017453292519943295f64
+    let yr: f64 = yaw_deg.to_f64() * deg2rad
+    let pr: f64 = pitch_deg.to_f64() * deg2rad
+    let cp: f64 = std.f64.cos(pr)
+    let dx: f64 = -std.f64.sin(yr) * cp
+    let dy: f64 = -std.f64.sin(pr)
+    let dz: f64 = std.f64.cos(yr) * cp
+    .Some(marrow.Vec3d { x: dx, y: dy, z: dz })
+}
+
+/// Encodes tracked emitter positions into a checksummed `DBEM` v1 blob.
+pub fn encode_emitters_save(emitters: [EmitterPos]) -> Vec<u8> {
+    let cnt: u64 = if emitters.len() > MAX_EMITTERS { MAX_EMITTERS } else { emitters.len() }
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(20u64 + cnt * 16u64)
+    b.push_u32_le(SAVE_EMIT_MAGIC)
+    b.push_u16_le(SAVE_EMIT_VERSION)
+    b.push_u16_le(0u16)
+    b.push_u32_le(cnt.to_u32())
+    let i: u64 = 0u64
+    while i < cnt {
+        let e: EmitterPos = emitters[i]
+        let rec: [u8; 16] = [0u8; 16]
+        wire.put_i32_le(mut rec, 0u64, e.dim)
+        wire.put_i32_le(mut rec, 4u64, e.x)
+        wire.put_i32_le(mut rec, 8u64, e.y)
+        wire.put_i32_le(mut rec, 12u64, e.z)
+        b.push_bytes(rec)
+        i += 1u64
+    }
+    let digest: u64 = std.hash.xxh64(b.view_of(), 0u64)
+    b.push_u64_le(digest)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes and validates a checksummed `DBEM` v1 emitter blob (fail-closed).
+pub fn decode_emitters_save(raw: [u8]) -> Option<Vec<EmitterPos>> {
+    if raw.len() < 20u64 || raw.len() > SAVE_EMIT_MAX_BYTES {
+        return .None
+    }
+    let body_len: u64 = raw.len() - 8u64
+    let want: u64 = wire.get_u64_le(raw, body_len)
+    let body: [u8] = raw[0u64..body_len]
+    if std.hash.xxh64(body, 0u64) != want {
+        return .None
+    }
+    let pos: u64 = 0u64
+    let .Some(magic) = take_u32(body, mut pos) else { return .None }
+    let .Some(ver) = take_u16(body, mut pos) else { return .None }
+    let .Some(flags) = take_u16(body, mut pos) else { return .None }
+    if magic != SAVE_EMIT_MAGIC || ver != SAVE_EMIT_VERSION || flags != 0u16 {
+        return .None
+    }
+    let .Some(cnt32) = take_u32(body, mut pos) else { return .None }
+    let cnt: u64 = cnt32.to_u64()
+    if cnt > MAX_EMITTERS || body.len() - pos != cnt * 16u64 {
+        return .None
+    }
+    let out: Vec<EmitterPos> = Vec.with_capacity<EmitterPos>(cnt)
+    let i: u64 = 0u64
+    while i < cnt {
+        let dim: i32 = wire.get_i32_le(body, pos)
+        let x: i32 = wire.get_i32_le(body, pos + 4u64)
+        let y: i32 = wire.get_i32_le(body, pos + 8u64)
+        let z: i32 = wire.get_i32_le(body, pos + 12u64)
+        pos += 16u64
+        out.push(EmitterPos { dim, x, y, z, kind: 0u8 })
+        i += 1u64
+    }
+    .Some(move out)
 }

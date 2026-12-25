@@ -4,10 +4,19 @@ Mod {
     id: "decorativeblocks"
     name: "Decorative Blocks (Unofficial Marrow Port)"
     version: "0.0.1"
+    description: "Adds beams, palisades, sittable seats, and supports for 11 wood sets, plus braziers, chandeliers, bonfires, bar panels, lattices, big chains, stone pillars, rocky dirt, and flowing thatch. Unofficial Marrow port of lilypuree/Decorative-Blocks."
     side: .Both
-    sdk: "^0.3.6"
+    sdk: "^0.3.7"
     mc: ["26.4.1"]
-    caps: [.WorldRead, .WorldWrite, .Save]
+    license: "MIT"
+    authors: ["MarrowMC", "Lilypuree (upstream)", "Stohun (upstream)"]
+    repo: "https://github.com/MarrowMC/decorativeblocks"
+    homepage: "https://github.com/MarrowMC/decorativeblocks"
+    issues: "https://github.com/MarrowMC/decorativeblocks/issues"
+    icon: "assets/decorative_blocks/icon.png"
+    namespaces: ["decorative_blocks"]
+    has_config_screen: false
+    caps: [.WorldRead, .WorldWrite, .Hud, .Assets, .Save]
     hooks: [
         .Init,
         .Shutdown,
@@ -16,7 +25,11 @@ Mod {
         .BlockPlace,
         .BlockBreak,
         .BlockInteract,
+        .BlockAttack,
+        .BlockEvent,
+        .CombatDamage,
         .ItemAction,
+        .ItemTooltip,
         .WorldLoad,
         .WorldSave,
         .ConfigReload,

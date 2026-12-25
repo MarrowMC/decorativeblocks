@@ -17,6 +17,7 @@
 - **Nested license files:** None. Only root `LICENSE.txt` exists in the pinned tree; `fabric.mod.json`, `mods.toml`, and `gradle.properties` all declare `MIT`.
 - **Audio / fonts / GUI sheets:** None bundled upstream (0 `.ogg` files, 0 fonts, 0 GUI textures; all sounds reference vanilla Minecraft sound events).
 - **Mojang-derived art check:** All 108 upstream PNGs were SHA-256-compared against `minecraft-26.4.1-client.jar` (`assets/minecraft/textures/*.png`) with 0 exact matches. Potentially similar textures (`block/torch.png`, `block/soul_torch.png`, `block/torch_1.png`, `block/rocky_dirt.png`, `block/fire.png`, `block/soul_fire.png`) were also checked via PSNR (14.2-15.8 dB vs vanilla) and visually inspected at 8x nearest-neighbor scale; all are original upstream art.
+- **Mod icon:** Upstream `logo.png` (MIT, from the pinned commit) was copied verbatim to `assets/decorative_blocks/icon.png` for Marrow catalog metadata.
 - **Code:** All `.blood` files in this repository are clean-room Blood implementations written for Marrow under the MIT License ([`LICENSE`](LICENSE)).
 
 ## Excluded / Migrated Upstream Resource Files
@@ -33,4 +34,4 @@ Format migrations for Minecraft `26.4.1`:
 - Moved `data/` directories to singular `26.4.1` paths (`recipe/`, `loot_table/`, `advancement/`, `tags/block/`, `tags/item/`, `tags/fluid/`).
 - Migrated 55 recipes to `26.4.1` ingredient/result syntax and 54 recipe-unlock advancements (`conditions.recipes`, single-item predicate strings, removed `sends_telemetry_event`).
 - Added empty loot tables for `bonfire` and `soul_bonfire` (matching upstream `noLootTable()`).
-- Fixed string `"replace": "false"` to boolean `false` in `minecraft:climbable` and `minecraft:dirt`, renamed upstream's misspelled `piglin_repellants.json` to `piglin_repellents.json`, and migrated `decorative_blocks:thatch` fluid tag to `26.4.1`'s unified `FlowingFluid` ID (marked `required: false` until `DB-GAP-01` lands).
+- Fixed string `"replace": "false"` to boolean `false` in `minecraft:climbable` and `minecraft:dirt`, renamed upstream's misspelled `piglin_repellants.json` to `piglin_repellents.json`, and migrated `data/decorative_blocks/tags/fluid/thatch.json` to `26.4.1`'s unified `FlowingFluid` ID (`decorative_blocks:thatch`, required).
