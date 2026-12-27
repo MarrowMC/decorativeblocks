@@ -2,6 +2,15 @@
 
 All notable changes to `decorativeblocks` (unofficial Marrow port of Decorative Blocks) are documented here.
 
+## 2026-12-27 v0.0.2
+
+### Highlights
+
+- Hoes clear thatch again on Marrow `v0.3.17` and newer. ([#2](https://github.com/MarrowMC/decorativeblocks/pull/2))
+- Requires Marrow `v0.3.17`.
+
+**Full Changelog**: https://github.com/MarrowMC/decorativeblocks/compare/v0.0.1...v0.0.2
+
 ## 2026-12-25 v0.0.1
 
 ### Highlights

@@ -7,7 +7,7 @@
 - **Mod ID / Blood package:** `decorativeblocks`
 - **Minecraft resource namespace:** `decorative_blocks`
 - **Target Minecraft / Marrow snapshot:** `26.4.1` / `snap-58fc9a0b` (`marrow 0.3.7`, `SDK_SCHEMA_HASH=0x75E47FD5CE045EB3`, `ABI_SCHEMA_HASH=0x85489C13272F9C82`, `SDK_OP_COUNT=545`)
-- **Overall status:** `SHIPPED` (`v0.0.1`, 100% functional parity; 0 `todo`, 0 `blocked`, 0 stubs)
+- **Overall status:** `SHIPPED` (`v0.0.2`, 100% functional parity; 0 `todo`, 0 `blocked`, 0 stubs)
 
 > Note on wood types: upstream `5.0.2` (`VanillaWoodTypes.VANILLA`) contains 11 wood types: `oak`, `spruce`, `birch`, `jungle`, `acacia`, `dark_oak`, `mangrove`, `cherry`, `bamboo`, `crimson`, `warped`. `pale_oak` and `poplar` are not in upstream `5.0.2`. `bamboo` intentionally has no `bamboo_beam` (`DBBlocks.java:77`).
 

@@ -8,7 +8,7 @@ Not made by, endorsed by, or affiliated with the upstream authors.
 
 ## Status
 
-**Released (`v0.0.1`, pre-release).** Full functional parity with upstream `5.0.2` (`5775f8bb`) on standalone vanilla Minecraft `26.4.1` (requires Marrow `v0.3.8+` / post-`v0.3.7` `58fc9a0b+`, `SDK_SCHEMA_HASH = 0x75E47FD5CE045EB3`).
+**Released (`v0.0.2`, pre-release).** Full functional parity with upstream `5.0.2` (`5775f8bb`) on standalone vanilla Minecraft `26.4.1` (requires Marrow `v0.3.17+`).
 
 - `marrow check . --strict-wiring`: `0` violations.
 - `marrow test`: `15/15` unit and `SimHost` tests passed.
