@@ -3,7 +3,7 @@
 Mod {
     id: "decorativeblocks"
     name: "Decorative Blocks (Unofficial Marrow Port)"
-    version: "0.0.1"
+    version: "0.0.2"
     description: "Adds beams, palisades, sittable seats, and supports for 11 wood sets, plus braziers, chandeliers, bonfires, bar panels, lattices, big chains, stone pillars, rocky dirt, and flowing thatch. Unofficial Marrow port of lilypuree/Decorative-Blocks."
     side: .Both
     sdk: "^0.3.17"
